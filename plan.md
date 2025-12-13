@@ -15,7 +15,7 @@
   - `transformers` - Low-level model access
   - `torch` - PyTorch backend
 - **Similarity**: Cosine similarity
-- **Storage**: TBD (vector database or simple numpy/pickle)
+- **Storage**: Currently using pickle (demo), planning vector database for production
 
 ---
 
@@ -27,15 +27,22 @@
 - [x] Create device benchmark (CPU vs MPS) (`benchmark.py`)
 - [x] Refactor benchmark to use functions
 - [x] Set up `.gitignore`
+- [x] Implement cosine similarity search
+- [x] Implement top-k retrieval
+- [x] Add embeddings caching (pickle)
+- [x] Refactor to use dataclass for parameters
+- [x] Add type hints and documentation
+- [x] Set up pre-commit hooks (black, isort, gitlint)
+- [x] Create project documentation
 
 ### In Progress
-- [ ] Planning implementation
+- [ ] Document indexing from files
 
 ### Todo
-- [ ] Document indexing
-- [ ] Cosine similarity implementation
-- [ ] Top-k retrieval
-- [ ] RAG integration
+- [ ] File scanning and chunking
+- [ ] Batch processing for large datasets
+- [ ] Vector database integration (FAISS/ChromaDB)
+- [ ] RAG integration with LLM
 
 ---
 
