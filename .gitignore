@@ -46,3 +46,7 @@ models/
 
 # Logs
 *.log
+
+# Cached embeddings (can be regenerated)
+*.pkl
+doc_embeddings.pkl

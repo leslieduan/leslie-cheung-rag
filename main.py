@@ -1,11 +1,19 @@
 # uv venv
 # source .venv/bin/activate
 # uv pip install -U sentence-transformers
+import os
+
+# Pickle is a simple way to persist Python objects to disk. temporarily used here for experimental and demo. Better to use a vector db for production.
+import pickle
+from dataclasses import dataclass
 from typing import List, Tuple
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
+# NOTICE!!!! SentenceTransformer is only responsible for embedding, query embedding and document embedding. The similarity search is not done by SentenceTransformer.
+# The semantic search logic (e.g., cosine similarity calculation, top-k selection) is implemented manually here for demonstration purposes.
+# In production, consider using a dedicated vector database for efficient and scalable semantic search.
 documents = [
     "How to fix a flat tire on a bicycle",
     "Replacing a car battery safely",
@@ -14,42 +22,70 @@ documents = [
     "Fixing transmission problems in a vehicle",
 ]
 
+EMBEDDINGS_FILE = "doc_embeddings.pkl"
 
-def semantic_search(
-    query: str,
-    documents: List[str],
-    doc_embeddings: np.ndarray,
-    model: SentenceTransformer,
-    top_k: int = 3,
-) -> List[Tuple[str, float]]:
+
+@dataclass
+class SearchParams:
+    """Parameters for semantic search."""
+
+    query: str
+    documents: List[str]
+    doc_embeddings: np.ndarray
+    model: SentenceTransformer
+    top_k: int = 3
+
+
+def save_embeddings(documents: List[str], embeddings: np.ndarray, filepath: str):
+    """Save documents and their embeddings to disk."""
+    data = {"documents": documents, "embeddings": embeddings}
+    with open(filepath, "wb") as f:
+        pickle.dump(data, f)
+    print(f"Saved {len(documents)} document embeddings to {filepath}")
+
+
+def load_embeddings(filepath: str) -> Tuple[List[str], np.ndarray]:
+    """Load documents and their embeddings from disk."""
+    with open(filepath, "rb") as f:
+        data = pickle.load(f)
+    print(f"Loaded {len(data['documents'])} document embeddings from {filepath}")
+    return data["documents"], data["embeddings"]
+
+
+def embed_documents(documents: List[str], model: SentenceTransformer) -> np.ndarray:
+    """Embed documents and return normalized embeddings."""
+    print(f"Embedding {len(documents)} documents...")
+    embeddings = model.encode(
+        documents, convert_to_numpy=True, normalize_embeddings=True
+    )
+    return embeddings
+
+
+def semantic_search(params: SearchParams) -> List[Tuple[str, float]]:
     """
     Perform semantic search on documents using cosine similarity.
 
     Args:
-        query: Search query string
-        documents: List of document strings to search
-        doc_embeddings: Pre-computed normalized embeddings for documents
-        model: SentenceTransformer model for encoding the query
-        top_k: Number of top results to return
+        params: SearchParams object containing query, documents, embeddings, model, and top_k
 
     Returns:
         List of tuples containing (document, similarity_score)
     """
     # Ensure top_k doesn't exceed number of documents
-    top_k = min(top_k, len(documents))
+    top_k = min(params.top_k, len(params.documents))
 
-    query_embedding = model.encode(
-        query, convert_to_numpy=True, normalize_embeddings=True
+    query_embedding = params.model.encode(
+        params.query, convert_to_numpy=True, normalize_embeddings=True
     )
 
     # Compute cosine similarity using dot product
     # Since embeddings are normalized, dot product equals cosine similarity
-    scores = doc_embeddings @ query_embedding
+    scores = params.doc_embeddings @ query_embedding
 
     # Get indices of top k scores in descending order
     top_indices = np.argsort(scores)[::-1][:top_k]
 
-    result = [(documents[i], scores[i]) for i in top_indices]
+    result = [(params.documents[i], scores[i]) for i in top_indices]
     return result
 
 
@@ -59,13 +95,31 @@ def main():
     # For GPU on Apple Silicon, use device='mps'
     model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
 
-    doc_embeddings = model.encode(
-        documents, convert_to_numpy=True, normalize_embeddings=True
+    # Load embeddings if they exist, otherwise create and save them
+    if os.path.exists(EMBEDDINGS_FILE):
+        loaded_docs, doc_embeddings = load_embeddings(EMBEDDINGS_FILE)
+        # Verify documents haven't changed
+        if loaded_docs != documents:
+            print("Documents changed, re-embedding...")
+            doc_embeddings = embed_documents(documents, model)
+            save_embeddings(documents, doc_embeddings, EMBEDDINGS_FILE)
+    else:
+        # First run: embed and save
+        doc_embeddings = embed_documents(documents, model)
+        save_embeddings(documents, doc_embeddings, EMBEDDINGS_FILE)
+
+    # Now search is fast - only the query gets embedded
+    results = semantic_search(
+        SearchParams(
+            query="car repair",
+            documents=documents,
+            doc_embeddings=doc_embeddings,
+            model=model,
+            top_k=3,
+        )
     )
 
-    results = semantic_search("car repair", documents, doc_embeddings, model, 3)
-
-    print("Search results for 'car repair':")
+    print("\nSearch results for 'car repair':")
     for doc, score in results:
         print(f"  [{score:.3f}] {doc}")
 
