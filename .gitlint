@@ -1,0 +1,14 @@
+[general]
+# Ignore certain rules
+ignore=body-is-missing
+
+# Set the commit message title length
+[title-max-length]
+line-length=72
+
+# Enforce conventional commit style
+[title-match-regex]
+regex=^(feat|fix|docs|style|refactor|perf|test|chore|build|ci)(\(.+\))?: .+
+
+[body-max-line-length]
+line-length=100

@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Python distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# HuggingFace / Transformers model cache
+.cache/
+models/
+*.bin
+*.pt
+*.pth
+*.onnx
+
+# Environment variables
+.env
+.env.local
+
+# Logs
+*.log
