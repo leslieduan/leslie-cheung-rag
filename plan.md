@@ -22,6 +22,7 @@
 ## Progress Tracking
 
 ### Done
+
 - [x] Set up model loading (`main.py`)
 - [x] Understand mean pooling for sentence embeddings
 - [x] Create device benchmark (CPU vs MPS) (`benchmark.py`)
@@ -36,9 +37,11 @@
 - [x] Create project documentation
 
 ### In Progress
+
 - [ ] Document indexing from files
 
 ### Todo
+
 - [ ] File scanning and chunking
 - [ ] Batch processing for large datasets
 - [ ] Vector database integration (FAISS/ChromaDB)
@@ -50,12 +53,15 @@
 ## Implementation Steps
 
 ### Phase 1: Data Indexing
+
 1. **File reading**
+
    - Scan directories for target files (.md, .txt, .py, etc.)
    - Read and chunk documents (handle long documents)
    - Store metadata (filename, path, timestamp)
 
 2. **Generate embeddings**
+
    - Encode all documents/chunks using the model
    - Batch processing for efficiency
    - Progress tracking for large datasets
@@ -68,16 +74,20 @@
      - SQLite for metadata + numpy for vectors
 
 ### Phase 2: Search & Retrieval
+
 1. **Query processing**
+
    - Encode user query into embedding
    - Normalize vectors
 
 2. **Similarity search**
+
    - Compute cosine similarity between query and all documents
    - Formula: `similarity = (A · B) / (||A|| × ||B||)`
    - Efficient with normalized vectors: just dot product
 
 3. **Top-k retrieval**
+
    - Sort by similarity score
    - Return top k results (k=5 or 10)
    - Include metadata and relevance scores
@@ -87,11 +97,14 @@
    - Optionally show context around matches
 
 ### Phase 3: Traditional RAG Integration
+
 1. **Context preparation**
+
    - Take top-k search results
    - Format as context for LLM prompt
 
 2. **LLM integration**
+
    - Options: OpenAI API, Anthropic Claude, local models
    - Prompt template: "Based on these documents: {context}\n\nAnswer: {query}"
 
@@ -101,12 +114,15 @@
    - Cite sources from retrieved documents
 
 ### Phase 4: Agentic RAG with MCP (Advanced)
+
 1. **MCP Server Implementation**
+
    - Create MCP server exposing semantic search as a tool
    - LLM can actively call the search function
    - LLM decides what queries to make and when
 
 2. **Tool Definition**
+
    - `semantic_search` tool with parameters (query, top_k)
    - Returns documents with scores
    - LLM can call multiple times to gather information
@@ -122,16 +138,19 @@
 ## Data Sources to Index
 
 ### Personal Knowledge
+
 - Your notes (Markdown, text files)
 - Code README files
 - Documentation you've written
 
 ### External Content
+
 - Blog posts (saved as markdown)
 - Technical articles
 - Code comments/docstrings
 
 ### Future Expansions
+
 - Emails
 - PDFs (requires PDF parsing)
 - Web pages (requires scraping)
