@@ -42,7 +42,8 @@
 - [ ] File scanning and chunking
 - [ ] Batch processing for large datasets
 - [ ] Vector database integration (FAISS/ChromaDB)
-- [ ] RAG integration with LLM
+- [ ] Traditional RAG integration with LLM
+- [ ] MCP server for agentic RAG
 
 ---
 
@@ -85,7 +86,7 @@
    - Show filename, snippet, and score
    - Optionally show context around matches
 
-### Phase 3: RAG Integration (Bonus)
+### Phase 3: Traditional RAG Integration
 1. **Context preparation**
    - Take top-k search results
    - Format as context for LLM prompt
@@ -98,6 +99,23 @@
    - Send query + context to LLM
    - Stream or return complete response
    - Cite sources from retrieved documents
+
+### Phase 4: Agentic RAG with MCP (Advanced)
+1. **MCP Server Implementation**
+   - Create MCP server exposing semantic search as a tool
+   - LLM can actively call the search function
+   - LLM decides what queries to make and when
+
+2. **Tool Definition**
+   - `semantic_search` tool with parameters (query, top_k)
+   - Returns documents with scores
+   - LLM can call multiple times to gather information
+
+3. **Benefits**
+   - LLM has agency over retrieval process
+   - Can refine queries based on initial results
+   - Can search multiple times until satisfied
+   - More intelligent and context-aware retrieval
 
 ---
 

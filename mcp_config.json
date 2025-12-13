@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "semantic-search": {
+      "command": "python",
+      "args": ["/Users/leslie/llms/all-minilm-l6-v2/mcp_server.py"],
+      "description": "Semantic search server for document retrieval"
+    }
+  }
+}
