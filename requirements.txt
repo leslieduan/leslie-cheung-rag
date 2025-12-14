@@ -1,7 +1,0 @@
-# Core dependencies
-sentence-transformers>=2.0.0
-numpy>=1.20.0
-
-# Optional: MCP server (for agentic RAG)
-# Uncomment if you want to use the MCP server
-# mcp>=0.1.0

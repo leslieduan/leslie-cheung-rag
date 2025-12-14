@@ -6,7 +6,7 @@ The LLM can actively query the vector database to retrieve relevant documents.
 
 Usage:
     # Install MCP SDK
-    pip install mcp
+    uv pip install mcp
 
     # Run the server
     python -m semantic_search.mcp_server
@@ -15,85 +15,45 @@ Usage:
 """
 
 import os
-import pickle
 import sys
-from typing import List, Tuple
 
-import numpy as np
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
-from sentence_transformers import SentenceTransformer
 
-# Add parent directory to path if running as script
+# Add src directory to path if running as script, this is to enable imports work. When run via script, __package__ is None,
+# and sys.path points to the path ("src/semantic_search") in the command line like "python src/semantic_search/mcp_server.py". in this case, import may fail,
+# as you may expect to import from "semantic_search", but you are actually in "semantic_search" folder. so we need to add the parent folder of
+# "semantic_search" (i.e., "src") to sys.path as below.
+# but if we run via "python -m semantic_search.mcp_server", then __package__ is "semantic_search", and sys.path already contains "src", so no need to add again.
+# this is the reason why run via "-m" like "python -m semantic.mcp_server"  as module is preferred. But below code makes it work in both ways. to enable run via module,
+# 'uv pip install -e ".[mcp]"' is needed to install our own current project and mcp extra dependencies dfined in pyproject.toml.
+"""
+uv pip install -e ".[mcp]" did two things:
+
+  1. Installed your package in "editable" mode (-e)
+    - Python can now import semantic_search from anywhere
+    - Changes to your source code are immediately reflected (no reinstall needed)
+  2. Installed MCP dependencies ([mcp])
+    - Installed the mcp package needed for the server
+
+  Now both ways work:
+
+  As module: python -m semantic_search.mcp_server
+  As script: python src/semantic_search/mcp_server.py
+"""
 if __name__ == "__main__":
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from semantic_search.searcher import SemanticSearcher
 
 # Configuration
 INDEX_FILE = os.path.join(
     os.path.dirname(__file__), "..", "..", ".cache", "alice_index.pkl"
 )
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
 # Global state
-model = None
-index_data = None
-
-
-def load_search_index():
-    """Load the semantic search index."""
-    global model, index_data
-
-    # Load index
-    if not os.path.exists(INDEX_FILE):
-        raise FileNotFoundError(
-            f"Index file {INDEX_FILE} not found. Run scripts/index.py first."
-        )
-
-    with open(INDEX_FILE, "rb") as f:
-        index_data = pickle.load(f)
-
-    # Load model
-    model = SentenceTransformer(MODEL_NAME)
-
-    print(
-        f"Loaded {index_data['index_metadata']['num_chunks']} chunks from {INDEX_FILE}"
-    )
-
-
-def semantic_search(query: str, top_k: int = 5) -> List[Tuple[dict, float]]:
-    """
-    Perform semantic search on the document collection.
-
-    Args:
-        query: Search query string
-        top_k: Number of results to return
-
-    Returns:
-        List of (chunk, score) tuples
-    """
-    if model is None or index_data is None:
-        raise RuntimeError("Search index not loaded")
-
-    # Get all chunk embeddings
-    chunk_embeddings = np.array([chunk["embedding"] for chunk in index_data["chunks"]])
-
-    # Ensure top_k doesn't exceed number of chunks
-    top_k = min(top_k, len(chunk_embeddings))
-
-    # Embed query
-    query_embedding = model.encode(
-        query, convert_to_numpy=True, normalize_embeddings=True
-    )
-
-    # Compute similarity scores
-    scores = chunk_embeddings @ query_embedding
-
-    # Get top-k results
-    top_indices = np.argsort(scores)[::-1][:top_k]
-
-    results = [(index_data["chunks"][i], float(scores[i])) for i in top_indices]
-    return results
+searcher = None
 
 
 # Create MCP server
@@ -142,26 +102,11 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             return [TextContent(type="text", text="Error: query parameter is required")]
 
         try:
-            results = semantic_search(query, int(top_k))
+            # Use the SemanticSearcher class
+            results = searcher.search(query, int(top_k))
 
-            # Format results
-            response = f"Found {len(results)} relevant chunks:\n\n"
-            for i, (chunk, score) in enumerate(results, 1):
-                metadata = chunk["metadata"]
-                content = chunk["content"]
-
-                # Truncate long content
-                if len(content) > 300:
-                    display_content = content[:297] + "..."
-                else:
-                    display_content = content
-
-                chapter = metadata.get("chapter", "Unknown")
-                chunk_idx = metadata["chunk_index"]
-                words = metadata["word_count"]
-
-                response += f"{i}. [Score: {score:.3f}] {chapter} (Chunk {chunk_idx}, {words} words)\n"
-                response += f"   {display_content}\n\n"
+            # Format results using the searcher's method
+            response = searcher.format_results(query, results, max_content_length=300)
 
             return [TextContent(type="text", text=response)]
 
@@ -173,9 +118,13 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
 async def main():
     """Run the MCP server."""
-    # Load search index on startup
+    global searcher
+
+    # Load search index on startup using SemanticSearcher
     print("Loading semantic search index...")
-    load_search_index()
+    searcher = SemanticSearcher(INDEX_FILE)
+    searcher.load(verbose=False)
+    print(f"Loaded {len(searcher.index_data['chunks'])} chunks")
     print("MCP server ready!")
 
     # Run server

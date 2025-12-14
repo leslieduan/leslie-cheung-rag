@@ -5,6 +5,7 @@ A personal semantic search system built with sentence transformers for searching
 ## Installation
 
 ### Option 1: Using uv (Recommended - Fast! ⚡)
+
 ```bash
 # Install uv if you don't have it
 # curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -29,6 +30,7 @@ uv pip install -e ".[dev]"
 ```
 
 ### Option 2: Using pip
+
 ```bash
 # Create virtual environment
 python -m venv .venv
@@ -56,6 +58,7 @@ python scripts/search_cli.py "white rabbit pocket watch"
 ## Documentation
 
 See the [full documentation](docs/README.md) for:
+
 - Features and usage guide
 - How it works (embeddings, chunking, search)
 - Project structure
@@ -80,7 +83,7 @@ See the [full documentation](docs/README.md) for:
 - sentence-transformers
 - numpy
 
-See `requirements.txt` or `pyproject.toml` for full dependency list.
+See `pyproject.toml` for full dependency list.
 
 ## License
 
