@@ -47,6 +47,8 @@ models/
 # Logs
 *.log
 
-# Cached embeddings (can be regenerated)
+# Cached embeddings and indexes (can be regenerated)
 *.pkl
 doc_embeddings.pkl
+alice_index.pkl
+document_index.pkl

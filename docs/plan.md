@@ -35,18 +35,24 @@
 - [x] Add type hints and documentation
 - [x] Set up pre-commit hooks (black, isort, gitlint)
 - [x] Create project documentation
+- [x] Document chunking implementation (`chunker.py`)
+- [x] File indexing system (`index_documents.py`)
+- [x] Chunk-based semantic search (`search.py`)
+- [x] Update MCP server for chunked documents
+- [x] Test with Alice in Wonderland (~30k words → 660 chunks)
+- [x] Optimize chunking (400 word targets, chapter detection, smart overlap)
+- [x] Improved indexing (66 chunks, 465 words avg, 12 chapters detected)
 
 ### In Progress
 
-- [ ] Document indexing from files
+- [ ] Multi-file indexing
 
 ### Todo
 
-- [ ] File scanning and chunking
-- [ ] Batch processing for large datasets
+- [ ] Add context window retrieval (return neighboring chunks)
 - [ ] Vector database integration (FAISS/ChromaDB)
 - [ ] Traditional RAG integration with LLM
-- [ ] MCP server for agentic RAG
+- [ ] Test MCP server with Claude Desktop
 
 ---
 

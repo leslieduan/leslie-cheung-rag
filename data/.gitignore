@@ -1,0 +1,7 @@
+# Ignore large data files
+*.txt
+*.pdf
+*.epub
+
+# Keep this file
+!.gitignore

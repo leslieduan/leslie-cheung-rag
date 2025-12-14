@@ -9,14 +9,14 @@ Usage:
     pip install mcp
 
     # Run the server
-    python mcp_server.py
+    python -m semantic_search.mcp_server
 
     # Configure in Claude Desktop or other MCP client
 """
 
-import json
 import os
 import pickle
+import sys
 from typing import List, Tuple
 
 import numpy as np
@@ -25,37 +25,43 @@ from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 from sentence_transformers import SentenceTransformer
 
+# Add parent directory to path if running as script
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
 # Configuration
-EMBEDDINGS_FILE = "doc_embeddings.pkl"
+INDEX_FILE = os.path.join(
+    os.path.dirname(__file__), "..", "..", ".cache", "alice_index.pkl"
+)
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
 # Global state
 model = None
-documents = []
-doc_embeddings = None
+index_data = None
 
 
 def load_search_index():
     """Load the semantic search index."""
-    global model, documents, doc_embeddings
+    global model, index_data
+
+    # Load index
+    if not os.path.exists(INDEX_FILE):
+        raise FileNotFoundError(
+            f"Index file {INDEX_FILE} not found. Run scripts/index.py first."
+        )
+
+    with open(INDEX_FILE, "rb") as f:
+        index_data = pickle.load(f)
 
     # Load model
     model = SentenceTransformer(MODEL_NAME)
 
-    # Load embeddings
-    if os.path.exists(EMBEDDINGS_FILE):
-        with open(EMBEDDINGS_FILE, "rb") as f:
-            data = pickle.load(f)
-            documents = data["documents"]
-            doc_embeddings = data["embeddings"]
-        print(f"Loaded {len(documents)} documents from {EMBEDDINGS_FILE}")
-    else:
-        raise FileNotFoundError(
-            f"Embeddings file {EMBEDDINGS_FILE} not found. Run main.py first."
-        )
+    print(
+        f"Loaded {index_data['index_metadata']['num_chunks']} chunks from {INDEX_FILE}"
+    )
 
 
-def semantic_search(query: str, top_k: int = 5) -> List[Tuple[str, float]]:
+def semantic_search(query: str, top_k: int = 5) -> List[Tuple[dict, float]]:
     """
     Perform semantic search on the document collection.
 
@@ -64,13 +70,16 @@ def semantic_search(query: str, top_k: int = 5) -> List[Tuple[str, float]]:
         top_k: Number of results to return
 
     Returns:
-        List of (document, score) tuples
+        List of (chunk, score) tuples
     """
-    if model is None or doc_embeddings is None:
+    if model is None or index_data is None:
         raise RuntimeError("Search index not loaded")
 
-    # Ensure top_k doesn't exceed number of documents
-    top_k = min(top_k, len(documents))
+    # Get all chunk embeddings
+    chunk_embeddings = np.array([chunk["embedding"] for chunk in index_data["chunks"]])
+
+    # Ensure top_k doesn't exceed number of chunks
+    top_k = min(top_k, len(chunk_embeddings))
 
     # Embed query
     query_embedding = model.encode(
@@ -78,12 +87,12 @@ def semantic_search(query: str, top_k: int = 5) -> List[Tuple[str, float]]:
     )
 
     # Compute similarity scores
-    scores = doc_embeddings @ query_embedding
+    scores = chunk_embeddings @ query_embedding
 
     # Get top-k results
     top_indices = np.argsort(scores)[::-1][:top_k]
 
-    results = [(documents[i], float(scores[i])) for i in top_indices]
+    results = [(index_data["chunks"][i], float(scores[i])) for i in top_indices]
     return results
 
 
@@ -136,9 +145,23 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             results = semantic_search(query, int(top_k))
 
             # Format results
-            response = f"Found {len(results)} relevant documents:\n\n"
-            for i, (doc, score) in enumerate(results, 1):
-                response += f"{i}. [Score: {score:.3f}] {doc}\n"
+            response = f"Found {len(results)} relevant chunks:\n\n"
+            for i, (chunk, score) in enumerate(results, 1):
+                metadata = chunk["metadata"]
+                content = chunk["content"]
+
+                # Truncate long content
+                if len(content) > 300:
+                    display_content = content[:297] + "..."
+                else:
+                    display_content = content
+
+                chapter = metadata.get("chapter", "Unknown")
+                chunk_idx = metadata["chunk_index"]
+                words = metadata["word_count"]
+
+                response += f"{i}. [Score: {score:.3f}] {chapter} (Chunk {chunk_idx}, {words} words)\n"
+                response += f"   {display_content}\n\n"
 
             return [TextContent(type="text", text=response)]
 
