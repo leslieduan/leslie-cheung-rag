@@ -1,9 +1,9 @@
 {
   "mcpServers": {
     "semantic-search": {
-      "command": "python",
+      "command": "/Users/leslie/llms/all-minilm-l6-v2/.venv/bin/python",
       "args": ["-m", "semantic_search.mcp_server"],
-      "cwd": "/Users/leslie/llms/all-minilm-l6-v2/src",
+      "cwd": "/Users/leslie/llms/all-minilm-l6-v2",
       "description": "Semantic search server for document retrieval"
     }
   }
