@@ -1,28 +1,29 @@
 """
 Document Indexer
 
-Handles document indexing: reading, chunking, embedding, and persisting.
+Handles Wikipedia document indexing: reading, chunking, embedding, and persisting.
 """
 
 import os
 import pickle
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
-from .chunker import Chunk, DocumentChunker
+from .chunker import DocumentChunker
 
 
 class DocumentIndexer:
-    """Indexes documents by chunking and embedding them."""
+    """Indexes Wikipedia documents by semantic chunking and embedding."""
 
     def __init__(
         self,
         model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
         target_words: int = 400,
         batch_size: int = 32,
+        similarity_threshold: float = 0.5,
     ):
         """
         Initialize the indexer.
@@ -31,53 +32,32 @@ class DocumentIndexer:
             model_name: SentenceTransformer model to use
             target_words: Target words per chunk
             batch_size: Batch size for embedding generation
+            similarity_threshold: Threshold for semantic chunking
         """
         self.model_name = model_name
         self.target_words = target_words
         self.batch_size = batch_size
+        self.similarity_threshold = similarity_threshold
         self.model: Optional[SentenceTransformer] = None
-        self.chunker = DocumentChunker(target_words=target_words)
+        self.chunker = DocumentChunker(
+            target_words=target_words,
+            similarity_threshold=similarity_threshold,
+            model_name=model_name,
+        )
 
     def load_model(self):
         """Load the sentence transformer model."""
         if self.model is None:
             self.model = SentenceTransformer(self.model_name)
 
-    def clean_gutenberg_text(self, text: str) -> str:
-        """
-        Remove Project Gutenberg header and footer.
-
-        Args:
-            text: Raw text from Gutenberg file
-
-        Returns:
-            Cleaned text with just the book content
-        """
-        start_marker = "*** START OF THE PROJECT GUTENBERG EBOOK"
-        end_marker = "*** END OF THE PROJECT GUTENBERG EBOOK"
-
-        start_idx = text.find(start_marker)
-        end_idx = text.find(end_marker)
-
-        if start_idx != -1:
-            start_idx = text.find("\n", start_idx) + 1
-
-        if end_idx != -1:
-            text = text[:end_idx]
-
-        if start_idx != -1:
-            text = text[start_idx:]
-
-        return text.strip()
-
     def index_document(
         self, filepath: str, output_file: str, verbose: bool = True
     ) -> Dict:
         """
-        Index a document: read, chunk, embed, and save.
+        Index a Wikipedia document: read, chunk semantically, embed, and save.
 
         Args:
-            filepath: Path to document to index
+            filepath: Path to Wikipedia cleaned text file to index
             output_file: Where to save the index
             verbose: Whether to print progress
 
@@ -95,39 +75,35 @@ class DocumentIndexer:
         with open(filepath, "r", encoding="utf-8") as f:
             text = f.read()
 
-        # Clean if it's a Gutenberg file
-        if "Project Gutenberg" in text:
-            if verbose:
-                print("   Detected Project Gutenberg format, cleaning...")
-            text = self.clean_gutenberg_text(text)
-
         word_count = len(text.split())
         if verbose:
             print(f"   ✓ Loaded {word_count:,} words")
 
-        # Chunk document
+        # Chunk document using semantic chunking
         if verbose:
-            print("\n2. Chunking document...")
+            print("\n2. Chunking document (semantic strategy)...")
 
         source_filename = os.path.basename(filepath)
         chunks = self.chunker.chunk_text(text, source_file=source_filename)
 
         if verbose:
-            print(f"   ✓ Created {len(chunks)} chunks")
+            print(f"   ✓ Created {len(chunks)} semantic chunks")
             avg_words = np.mean([c.metadata["word_count"] for c in chunks])
             print(f"   ✓ Average chunk size: {avg_words:.0f} words")
 
-            # Show chapter distribution
-            chapters = {}
+            # Show section distribution
+            sections = {}
             for chunk in chunks:
-                chapter = chunk.metadata.get("chapter", "Unknown")
-                chapters[chapter] = chapters.get(chapter, 0) + 1
+                section = chunk.metadata.get(
+                    "chapter", "Unknown"
+                )  # 'chapter' key used for sections
+                sections[section] = sections.get(section, 0) + 1
 
-            print(f"\n   📖 Chapters found: {len(chapters)}")
-            for chapter, count in list(chapters.items())[:5]:
-                print(f"      - {chapter}: {count} chunks")
-            if len(chapters) > 5:
-                print(f"      ... and {len(chapters) - 5} more")
+            print(f"\n   📖 Wikipedia sections found: {len(sections)}")
+            for section, count in list(sections.items())[:5]:
+                print(f"      - {section}: {count} chunks")
+            if len(sections) > 5:
+                print(f"      ... and {len(sections) - 5} more")
 
         # Load model
         if verbose:
@@ -197,7 +173,7 @@ class DocumentIndexer:
 
         return {
             "num_chunks": len(chunks),
-            "num_chapters": len(chapters),
+            "num_sections": len(sections),
             "total_words": word_count,
             "output_file": output_file,
         }

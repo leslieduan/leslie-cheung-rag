@@ -1,195 +1,513 @@
-# Semantic Search Engine
+# Wikipedia Semantic Search - Documentation
 
-A personal semantic search system built with sentence transformers for searching through notes, documentation, and blog posts using natural language queries.
+Complete guide for the Wikipedia semantic search engine with intelligent topic-based chunking.
+
+## Table of Contents
+
+- [Features](#features)
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [How It Works](#how-it-works)
+- [Usage Guide](#usage-guide)
+- [API Reference](#api-reference)
+- [MCP Server](#mcp-server)
+- [Development](#development)
 
 ## Features
 
-- **Semantic Search**: Find documents by meaning, not just keywords
-- **Efficient Caching**: Embeddings are computed once and cached to disk
-- **GPU Support**: Optimized for Apple Silicon (MPS) and CPU
-- **Type-Safe**: Full type hints and dataclass-based architecture
-- **Production-Ready**: Pre-commit hooks with black, isort, and conventional commits
+### 🧠 Semantic Chunking
+
+Unlike traditional fixed-size chunking, our system detects topic boundaries:
+
+- **Sentence Embedding**: Converts each sentence to a 384-dim vector
+- **Similarity Analysis**: Measures how related adjacent sentences are
+- **Boundary Detection**: Creates chunks when similarity drops below threshold
+- **Size Constraints**: Enforces min (50 words) and max (600 words) limits
+
+**Result**: Chunks align with natural topic boundaries, improving retrieval quality.
+
+### 🔍 Semantic Search
+
+- **Natural Language Queries**: Search using conversational questions
+- **Cosine Similarity**: Finds semantically similar content, not just keyword matches
+- **Ranked Results**: Returns top-k results sorted by relevance score
+- **Fast**: Uses normalized embeddings for efficient dot product search
+
+### 📊 Wikipedia Processing
+
+- **Automated Fetching**: Downloads Wikipedia articles via MediaWiki API
+- **Smart Cleaning**: Removes infoboxes, citations, references, navboxes
+- **Section Preservation**: Maintains Wikipedia section structure
+- **Format Standardization**: Converts to clean text format for indexing
+
+### 🚀 Fast & Efficient
+
+- **uv Package Manager**: 10-100x faster than pip
+- **Batch Processing**: Embeds multiple chunks at once
+- **Cached Embeddings**: Stores embeddings to avoid recomputation
+- **Efficient Search**: Uses numpy optimized operations
+
+## Installation
+
+See [INSTALLATION.md](INSTALLATION.md) for detailed installation instructions.
+
+**Quick install:**
+
+```bash
+# Install uv
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Create venv and install
+uv venv
+source .venv/bin/activate
+uv pip install -e ".[mcp]"
+```
 
 ## Quick Start
 
-### Installation
+### 1. Fetch Wikipedia Article
 
 ```bash
-# Create virtual environment
-uv venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-
-# Install dependencies
-uv pip install -U sentence-transformers
+python scripts/wiki_text_process.py
 ```
 
-### Basic Usage
+This fetches the "Leslie_Cheung" Wikipedia page and creates `data/Leslie_Cheung_cleaned.txt`.
+
+**To index a different article**, edit the script:
 
 ```python
-from main import semantic_search, SearchParams
-from sentence_transformers import SentenceTransformer
-
-# Load model and embeddings
-model = SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')
-
-# Search
-results = semantic_search(SearchParams(
-    query="how to fix a car",
-    documents=documents,
-    doc_embeddings=embeddings,
-    model=model,
-    top_k=3
-))
-
-for doc, score in results:
-    print(f"[{score:.3f}] {doc}")
+# In scripts/wiki_text_process.py, line 144
+title = "Your_Article_Title"  # e.g., "Albert_Einstein"
 ```
 
-### Run Demo
+### 2. Index with Semantic Chunking
 
 ```bash
-python main.py
+semantic-index
 ```
 
-### Run Benchmark
+Creates `.cache/leslie_cheung_index.pkl` with:
+- Semantic chunks (topic-aligned)
+- 384-dim embeddings
+- Metadata (section names, word counts)
 
-Compare CPU vs MPS (Apple Silicon GPU) performance:
+### 3. Search
 
 ```bash
-python benchmark.py
+semantic-search
 ```
+
+Enter queries like:
+- "Who is Leslie Cheung?"
+- "What films did he act in?"
+- "Tell me about his death"
 
 ## How It Works
 
-### 1. Document Embedding
+### Architecture Overview
 
-Documents are converted to 384-dimensional vectors using the `all-MiniLM-L6-v2` model:
+```
+Wikipedia Article
+      ↓
+[Wikipedia Fetcher] ── Cleans formatting, removes cruft
+      ↓
+Cleaned Text (sections with === markers)
+      ↓
+[Semantic Chunker] ── Embeds sentences, detects topic boundaries
+      ↓
+Chunks (topic-aligned)
+      ↓
+[Indexer] ── Embeds chunks, saves to disk
+      ↓
+Index File (.pkl)
+      ↓
+[Searcher] ── Embeds query, finds similar chunks
+      ↓
+Ranked Results
+```
+
+### Semantic Chunking Process
+
+**Step 1: Split into sections**
+
+```
+================================================================================
+Introduction
+================================================================================
+
+Leslie Cheung was a Hong Kong singer...
+
+================================================================================
+Early life
+================================================================================
+
+Cheung was born in Kowloon...
+```
+
+**Step 2: Process each section**
+
+For each Wikipedia section:
+
+1. **Split into sentences**
+   ```python
+   ["Leslie Cheung was a singer.", "He was born in 1956.", ...]
+   ```
+
+2. **Embed sentences** (using sentence-transformers)
+   ```python
+   embeddings = model.encode(sentences)
+   # [[0.123, -0.456, ...], [0.234, -0.345, ...], ...]
+   ```
+
+3. **Calculate adjacent similarity**
+   ```python
+   similarities = []
+   for i in range(len(embeddings) - 1):
+       sim = embeddings[i] @ embeddings[i+1]  # Dot product
+       similarities.append(sim)
+   ```
+
+4. **Create chunks at boundaries**
+   ```python
+   if similarity < threshold:  # Topic changed!
+       create_new_chunk()
+   ```
+
+**Example**:
+
+```
+Sentences:                             Similarity:
+1. "Leslie Cheung was a singer."
+                                       0.85 ← High (same topic)
+2. "He released 40 albums."
+                                       0.78 ← High (same topic)
+3. "He acted in 56 films."
+                                       0.42 ← Low (topic shift!) ⚠️
+4. "Cheung died in 2003."
+
+Result: Two chunks
+  Chunk 1: Sentences 1-3 (music career)
+  Chunk 2: Sentences 4+ (death)
+```
+
+### Search Process
+
+**Step 1: Embed query**
 
 ```python
-doc_embeddings = model.encode(
-    documents,
-    convert_to_numpy=True,
-    normalize_embeddings=True
+query = "Who is Leslie Cheung?"
+query_embedding = model.encode(query, normalize_embeddings=True)
+# [0.345, -0.234, 0.567, ...]
+```
+
+**Step 2: Calculate similarity to all chunks**
+
+```python
+chunk_embeddings = [chunk1_emb, chunk2_emb, chunk3_emb, ...]
+scores = chunk_embeddings @ query_embedding  # Dot product
+# [0.668, 0.637, 0.609, ...]
+```
+
+**Step 3: Return top-k**
+
+```python
+top_indices = np.argsort(scores)[::-1][:k]
+results = [(chunks[i], scores[i]) for i in top_indices]
+```
+
+## Usage Guide
+
+### CLI Commands
+
+#### `semantic-index` - Index Documents
+
+```bash
+# Basic usage
+semantic-index
+
+# Index specific file
+semantic-index data/Albert_Einstein_cleaned.txt
+
+# Custom parameters
+semantic-index \
+  --words 400 \
+  --threshold 0.5 \
+  --batch-size 32 \
+  --output .cache/my_index.pkl
+```
+
+**Parameters:**
+- `--words, -w`: Target words per chunk (default: 400)
+- `--threshold, -t`: Similarity threshold for splitting (default: 0.5)
+  - Lower = more splits (finer granularity)
+  - Higher = fewer splits (larger chunks)
+- `--batch-size, -b`: Embedding batch size (default: 32)
+- `--output, -o`: Output index file
+
+#### `semantic-search` - Search Indexed Documents
+
+```bash
+# Interactive mode
+semantic-search
+
+# Search specific index
+semantic-search --index .cache/my_index.pkl
+
+# Return more results
+semantic-search --top-k 10
+```
+
+**Parameters:**
+- `--index, -i`: Path to index file (default: `.cache/leslie_cheung_index.pkl`)
+- `--top-k, -k`: Number of results to return (default: 5)
+
+### Python API
+
+#### Indexing
+
+```python
+from semantic_search import DocumentIndexer
+
+# Create indexer
+indexer = DocumentIndexer(
+    model_name="sentence-transformers/all-MiniLM-L6-v2",
+    target_words=400,
+    similarity_threshold=0.5,
+    batch_size=32
+)
+
+# Index document
+stats = indexer.index_document(
+    filepath="data/Leslie_Cheung_cleaned.txt",
+    output_file=".cache/leslie_cheung_index.pkl",
+    verbose=True
+)
+
+print(f"Created {stats['num_chunks']} chunks")
+print(f"Found {stats['num_sections']} Wikipedia sections")
+```
+
+#### Searching
+
+```python
+from semantic_search import SemanticSearcher
+
+# Load searcher
+searcher = SemanticSearcher(".cache/leslie_cheung_index.pkl")
+searcher.load(verbose=True)
+
+# Search
+results = searcher.search("Who is Leslie Cheung?", top_k=5)
+
+# Display results
+print(searcher.format_results("Who is Leslie Cheung?", results))
+
+# Or process manually
+for chunk_data, score in results:
+    print(f"Score: {score:.3f}")
+    print(f"Section: {chunk_data['metadata']['chapter']}")
+    print(f"Content: {chunk_data['content'][:200]}...")
+    print()
+```
+
+#### Custom Chunking
+
+```python
+from semantic_search import DocumentChunker
+
+# Create chunker
+chunker = DocumentChunker(
+    target_words=400,
+    max_words=600,
+    min_words=50,
+    similarity_threshold=0.5
+)
+
+# Chunk text
+with open("data/article.txt") as f:
+    text = f.read()
+
+chunks = chunker.chunk_text(text, source_file="article.txt")
+
+for chunk in chunks:
+    print(f"Section: {chunk.metadata['chapter']}")
+    print(f"Words: {chunk.metadata['word_count']}")
+    print(f"Content: {chunk.content[:100]}...")
+    print()
+```
+
+## API Reference
+
+### DocumentChunker
+
+**Purpose**: Chunks Wikipedia documents using semantic similarity.
+
+**Constructor:**
+```python
+DocumentChunker(
+    target_words: int = 400,
+    max_words: int = 600,
+    min_words: int = 50,
+    similarity_threshold: float = 0.5,
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
 )
 ```
 
-### 2. Semantic Search
+**Methods:**
+- `chunk_text(text, source_file, metadata) -> List[Chunk]`
 
-Query is embedded and compared using cosine similarity:
+### DocumentIndexer
 
+**Purpose**: Indexes Wikipedia documents by chunking and embedding.
+
+**Constructor:**
 ```python
-query_embedding = model.encode(query, normalize_embeddings=True)
-scores = doc_embeddings @ query_embedding  # Dot product = cosine similarity
+DocumentIndexer(
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+    target_words: int = 400,
+    batch_size: int = 32,
+    similarity_threshold: float = 0.5
+)
 ```
 
-### 3. Top-K Retrieval
+**Methods:**
+- `index_document(filepath, output_file, verbose=True) -> Dict`
+- `load_model()` - Loads the sentence transformer model
 
-Results are ranked by similarity score:
+### SemanticSearcher
 
+**Purpose**: Searches indexed documents using semantic similarity.
+
+**Constructor:**
 ```python
-top_indices = np.argsort(scores)[::-1][:top_k]
+SemanticSearcher(
+    index_file: str,
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
+)
 ```
 
-## Project Structure
+**Methods:**
+- `load(verbose=True)` - Loads index and model
+- `search(query, top_k=5) -> List[Tuple[Dict, float]]`
+- `format_results(query, results, max_content_length=None) -> str`
 
+## MCP Server
+
+The MCP (Model Context Protocol) server exposes semantic search to LLMs like Claude.
+
+See [MCP_SETUP.md](MCP_SETUP.md) for complete setup instructions.
+
+**Quick setup:**
+
+```bash
+# 1. Install
+uv pip install -e ".[mcp]"
+
+# 2. Configure Claude Desktop
+# Edit: ~/Library/Application Support/Claude/claude_desktop_config.json
+{
+  "mcpServers": {
+    "semantic-search": {
+      "command": "/absolute/path/to/.venv/bin/python",
+      "args": ["-m", "semantic_search.mcp_server"],
+      "cwd": "/absolute/path/to/project"
+    }
+  }
+}
+
+# 3. Restart Claude Desktop
 ```
-.
-├── main.py              # Main semantic search implementation
-├── benchmark.py         # Performance benchmarking script
-├── plan.md             # Project roadmap and implementation plan
-├── notes.md            # Technical notes on cosine similarity
-├── rag.md              # RAG implementation guide
-├── .gitignore          # Git ignore rules
-├── .gitlint            # Commit message linting rules
-└── .pre-commit-config.yaml  # Pre-commit hooks configuration
-```
 
-## Technical Details
+**Usage in Claude:**
 
-### Model
+Once configured, Claude can search your Wikipedia index:
 
-- **Name**: `sentence-transformers/all-MiniLM-L6-v2`
-- **Dimensions**: 384
-- **Speed**: Fast inference (~2ms per sentence on M1)
-- **Quality**: Good for general-purpose semantic search
+> "Search the Leslie Cheung index for information about his films"
 
-### Caching
-
-Embeddings are cached in `doc_embeddings.pkl`:
-- **First run**: Computes and saves embeddings (~2 seconds)
-- **Subsequent runs**: Loads from cache (~0.01 seconds)
-- **Auto-refresh**: Re-embeds if documents change
-
-### Performance
-
-Benchmark results on Apple M1:
-```
-cpu: 1.23s
-mps: 0.45s  (2.7x faster)
-```
+Claude will use the `semantic_search` tool automatically.
 
 ## Development
 
-### Pre-commit Hooks
+### Project Structure
 
-Installed hooks:
-- **black**: Code formatting
-- **isort**: Import sorting
-- **gitlint**: Commit message linting
-- **trailing-whitespace**: Remove trailing spaces
-- **check-yaml**: Validate YAML files
+See [STRUCTURE.md](STRUCTURE.md) for detailed code organization.
 
-### Commit Message Format
+### Adding a New Wikipedia Article
 
-Follow conventional commits:
-```
-feat: add document indexing
-fix: handle empty documents
-docs: update README
-refactor: use dataclass for params
-test: add similarity tests
-chore: update dependencies
-```
+1. **Edit the fetcher:**
+   ```python
+   # scripts/wiki_text_process.py, line 144
+   title = "Albert_Einstein"  # Change this
+   ```
 
-### Running Tests
+2. **Fetch and clean:**
+   ```bash
+   python scripts/wiki_text_process.py
+   ```
+
+3. **Index:**
+   ```bash
+   semantic-index data/Albert_Einstein_cleaned.txt \
+     --output .cache/einstein_index.pkl
+   ```
+
+4. **Search:**
+   ```bash
+   semantic-search --index .cache/einstein_index.pkl
+   ```
+
+### Tuning Chunking Parameters
+
+**Similarity Threshold (`--threshold`)**:
+
+- **0.3** - More splits, smaller chunks, finer granularity
+  - Use for: Dense technical content, frequent topic changes
+
+- **0.5** - Balanced (default)
+  - Use for: General Wikipedia articles
+
+- **0.7** - Fewer splits, larger chunks
+  - Use for: Coherent narratives, less topic variation
+
+**Target Words (`--words`)**:
+
+- **200-300** - Smaller chunks, more precise retrieval
+  - Use for: Q&A, specific facts
+
+- **400-500** - Balanced (default)
+  - Use for: General purpose
+
+- **600-800** - Larger chunks, more context
+  - Use for: Summarization, broader understanding
+
+### Testing
 
 ```bash
-# Format code
-black .
-isort .
+# Test indexing
+semantic-index --words 400 --threshold 0.5
 
-# Run pre-commit checks
-pre-commit run --all-files
+# Test search
+echo "Who is Leslie Cheung?" | semantic-search
+
+# Test Python API
+python -c "
+from semantic_search import SemanticSearcher
+s = SemanticSearcher('.cache/leslie_cheung_index.pkl')
+s.load()
+results = s.search('films', top_k=3)
+print(len(results), 'results found')
+"
 ```
-
-## Roadmap
-
-See [plan.md](plan.md) for the full implementation roadmap.
-
-### Phase 1: Data Indexing ✅
-- [x] Basic semantic search
-- [x] Embeddings caching
-- [x] Type hints and documentation
-- [ ] File scanning from directories
-- [ ] Document chunking for long files
-
-### Phase 2: Vector Database
-- [ ] Integrate FAISS or ChromaDB
-- [ ] Batch processing for large datasets
-- [ ] Incremental updates
-
-### Phase 3: RAG Integration
-- [ ] LLM integration (OpenAI/Anthropic)
-- [ ] Context preparation
-- [ ] Source citation
-
-## License
-
-MIT
 
 ## Resources
 
 - [Sentence Transformers Documentation](https://www.sbert.net/)
 - [all-MiniLM-L6-v2 Model Card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
-- [Cosine Similarity Explained](notes.md)
-- [RAG Implementation Guide](rag.md)
+- [Model Context Protocol](https://modelcontextprotocol.io/)
+- [Installation Guide](INSTALLATION.md)
+- [MCP Server Setup](MCP_SETUP.md)
+- [Project Structure](STRUCTURE.md)
+
+## License
+
+MIT

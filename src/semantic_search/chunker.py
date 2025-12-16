@@ -2,12 +2,15 @@
 Document Chunker
 
 Splits large text documents into smaller chunks for embedding and semantic search.
-Uses paragraph-based chunking with sentence-level splitting for large paragraphs.
+Supports semantic chunking strategies.
 """
 
 import re
 from dataclasses import dataclass
 from typing import List, Optional
+
+import numpy as np
+from sentence_transformers import SentenceTransformer
 
 
 @dataclass
@@ -20,258 +23,191 @@ class Chunk:
 
 
 class DocumentChunker:
-    """Chunks documents into smaller pieces for semantic search."""
+    """Chunks Wikipedia documents using semantic similarity for topic boundary detection."""
 
     def __init__(
         self,
         target_words: int = 400,
         max_words: int = 600,
         min_words: int = 50,
-        overlap_words: int = 100,
+        similarity_threshold: float = 0.5,
+        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
     ):
         """
-        Initialize the chunker.
+        Initialize the semantic chunker.
 
         Args:
             target_words: Target number of words per chunk
             max_words: Maximum words before forcing a split
             min_words: Minimum words for a valid chunk
-            overlap_words: Number of words to overlap between chunks
+            similarity_threshold: Threshold for semantic boundary detection
+            model_name: Sentence transformer model for semantic chunking
         """
         self.target_words = target_words
         self.max_words = max_words
         self.min_words = min_words
-        self.overlap_words = overlap_words
+        self.similarity_threshold = similarity_threshold
+
+        print(f"Loading model for semantic chunking: {model_name}")
+        self.model = SentenceTransformer(model_name)
 
     def chunk_text(
         self, text: str, source_file: str = "unknown", metadata: Optional[dict] = None
     ) -> List[Chunk]:
         """
-        Chunk a text document into smaller pieces.
+        Semantic chunking based on topic coherence.
 
-        Args:
-            text: The text to chunk
-            source_file: Source filename for metadata
-            metadata: Additional metadata to include
-
-        Returns:
-            List of Chunk objects
+        Uses sentence embeddings to detect topic boundaries by measuring
+        similarity between adjacent sentences. Creates chunks when similarity drops.
         """
-        # Split into paragraphs
-        paragraphs = self._split_paragraphs(text)
-
-        # Detect chapter markers and combine chapter + title
-        paragraphs_with_chapters = self._add_chapter_info(paragraphs)
-
-        # Combine paragraphs to reach target chunk size
         chunks = []
-        current_chapter = "Unknown"
-        current_buffer = []
-        current_words = 0
-        overlap_text = ""
 
-        for para, chapter_info in paragraphs_with_chapters:
-            # New chapter detected
-            if chapter_info:
-                # Save any buffered content first
-                if current_buffer:
-                    combined = " ".join(current_buffer)
-                    if self._count_words(combined) >= self.min_words:
+        # Split text into sections (Wikipedia cleaned format has === markers)
+        sections = self._split_into_sections(text)
+
+        for section_title, section_text in sections:
+            # Split section into sentences
+            sentences = self._split_sentences(section_text)
+
+            if not sentences:
+                continue
+
+            # Embed all sentences at once (batch processing)
+            print(f"  Processing section: {section_title} ({len(sentences)} sentences)")
+            embeddings = self.model.encode(
+                sentences,
+                convert_to_numpy=True,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )
+
+            # Calculate similarity distances between adjacent sentences
+            similarities = []
+            for i in range(len(embeddings) - 1):
+                similarity = np.dot(embeddings[i], embeddings[i + 1])
+                similarities.append(similarity)
+
+            # Find chunk boundaries where similarity drops
+            current_chunk_sentences = [sentences[0]]
+            current_words = self._count_words(sentences[0])
+
+            for i in range(1, len(sentences)):
+                sentence_words = self._count_words(sentences[i])
+
+                # Check if we should create a boundary
+                should_split = False
+
+                # Similarity-based boundary
+                if similarities[i - 1] < self.similarity_threshold:
+                    should_split = True
+
+                # Force split if max words exceeded
+                if current_words + sentence_words > self.max_words:
+                    should_split = True
+
+                # Don't split if below min words (unless similarity is very low)
+                if (
+                    current_words < self.min_words
+                    and similarities[i - 1] >= self.similarity_threshold * 0.7
+                ):
+                    should_split = False
+
+                if should_split and current_chunk_sentences:
+                    # Create chunk from accumulated sentences
+                    chunk_content = " ".join(current_chunk_sentences)
+                    if self._count_words(chunk_content) >= self.min_words:
                         chunk = self._create_chunk(
-                            content=combined.strip(),
+                            content=chunk_content.strip(),
                             chunk_index=len(chunks),
                             source_file=source_file,
-                            chapter=current_chapter,
+                            chapter=section_title,
                             metadata=metadata,
                         )
                         chunks.append(chunk)
-                        overlap_text = self._get_overlap_text(combined)
-                    current_buffer = []
-                    current_words = 0
 
-                # Update chapter
-                current_chapter = chapter_info
-                continue
-
-            word_count = self._count_words(para)
-
-            # Skip very short paragraphs (but add to buffer if we have content)
-            if word_count < 10:
-                continue
-
-            # Add to buffer
-            current_buffer.append(para)
-            current_words += word_count
-
-            # Check if we've reached target size
-            if current_words >= self.target_words:
-                # Combine buffered paragraphs
-                combined = " ".join(current_buffer)
-
-                # Add overlap from previous chunk
-                if overlap_text:
-                    combined = overlap_text + " " + combined
-
-                # If too large, split by sentences
-                if self._count_words(combined) > self.max_words:
-                    sentences = self._split_sentences(combined)
-                    sub_chunks = self._group_sentences(sentences)
-
-                    for sub_chunk in sub_chunks:
-                        if self._count_words(sub_chunk) >= self.min_words:
-                            chunk = self._create_chunk(
-                                content=sub_chunk.strip(),
-                                chunk_index=len(chunks),
-                                source_file=source_file,
-                                chapter=current_chapter,
-                                metadata=metadata,
-                            )
-                            chunks.append(chunk)
-
-                    # Get overlap from last sub-chunk
-                    if sub_chunks:
-                        overlap_text = self._get_overlap_text(sub_chunks[-1])
+                    # Start new chunk
+                    current_chunk_sentences = [sentences[i]]
+                    current_words = sentence_words
                 else:
-                    # Create chunk from combined paragraphs
+                    # Add sentence to current chunk
+                    current_chunk_sentences.append(sentences[i])
+                    current_words += sentence_words
+
+            # Add final chunk from this section
+            if current_chunk_sentences:
+                chunk_content = " ".join(current_chunk_sentences)
+                if self._count_words(chunk_content) >= self.min_words:
                     chunk = self._create_chunk(
-                        content=combined.strip(),
+                        content=chunk_content.strip(),
                         chunk_index=len(chunks),
                         source_file=source_file,
-                        chapter=current_chapter,
+                        chapter=section_title,
                         metadata=metadata,
                     )
                     chunks.append(chunk)
-                    overlap_text = self._get_overlap_text(combined)
-
-                # Reset buffer
-                current_buffer = []
-                current_words = 0
-
-        # Process any remaining buffered content
-        if current_buffer:
-            combined = " ".join(current_buffer)
-            if overlap_text:
-                combined = overlap_text + " " + combined
-
-            if self._count_words(combined) >= self.min_words:
-                chunk = self._create_chunk(
-                    content=combined.strip(),
-                    chunk_index=len(chunks),
-                    source_file=source_file,
-                    chapter=current_chapter,
-                    metadata=metadata,
-                )
-                chunks.append(chunk)
 
         return chunks
 
-    def _split_paragraphs(self, text: str) -> List[str]:
-        """Split text into paragraphs."""
-        # Split on double newlines
-        paragraphs = re.split(r"\n\s*\n", text)
-        # Clean whitespace
-        paragraphs = [p.strip() for p in paragraphs if p.strip()]
-        return paragraphs
-
-    def _add_chapter_info(self, paragraphs: List[str]) -> List[tuple]:
+    def _split_into_sections(self, text: str) -> List[tuple]:
         """
-        Detect chapter headers and combine with titles.
+        Split text into sections based on Wikipedia cleaned format.
+
+        Format:
+            ================================================================================
+            Section Title
+            ================================================================================
+
+            Section content...
 
         Returns:
-            List of (paragraph, chapter_name) tuples.
-            chapter_name is None for regular paragraphs.
+            List of (section_title, section_text) tuples
         """
-        result = []
-        # Match "CHAPTER X." possibly followed by title on same or next line
-        chapter_pattern = re.compile(
-            r"^CHAPTER\s+[IVXLCDM]+\.?\s*", re.IGNORECASE | re.MULTILINE
-        )
+        sections = []
+        lines = text.split("\n")
         i = 0
 
-        while i < len(paragraphs):
-            para = paragraphs[i]
+        while i < len(lines):
+            line = lines[i]
 
-            # Check if paragraph starts with chapter marker
-            match = chapter_pattern.match(para.strip())
-            if match:
-                # Extract chapter marker
-                chapter_marker = match.group(0).strip()
+            # Check if this is a section marker (=== line)
+            if line.startswith("=" * 10):
+                # Next line should be the title
+                if i + 1 < len(lines):
+                    title = lines[i + 1].strip()
 
-                # Check if title is on the same paragraph (after the marker)
-                remaining = para[match.end() :].strip()
-                if remaining:
-                    # Title is on same line or paragraph
-                    lines = remaining.split("\n")
-                    title = lines[0].strip()
-                    if title and len(title.split()) < 20:
-                        chapter_name = f"{chapter_marker} {title}"
-                    else:
-                        chapter_name = chapter_marker
-                else:
-                    # Check next paragraph for title
-                    if i + 1 < len(paragraphs):
-                        next_para = paragraphs[i + 1].strip()
-                        if next_para and len(next_para.split()) < 20:
-                            chapter_name = f"{chapter_marker} {next_para}"
-                            result.append((para, chapter_name))
-                            i += 2  # Skip both
-                            continue
+                    # Skip the title line and the closing === line
+                    i += 2
+                    if i < len(lines) and lines[i].startswith("=" * 10):
+                        i += 1  # Skip closing ===
 
-                    chapter_name = chapter_marker
+                    # Collect content until next section or end
+                    content_lines = []
+                    while i < len(lines):
+                        if lines[i].startswith("=" * 10):
+                            # Found next section, don't increment i
+                            break
+                        if lines[i].strip():  # Skip empty lines at boundaries
+                            content_lines.append(lines[i])
+                        i += 1
 
-                result.append((para, chapter_name))
-                i += 1
-            else:
-                result.append((para, None))
-                i += 1
+                    # Add section if it has content
+                    if content_lines:
+                        section_text = "\n".join(content_lines).strip()
+                        if section_text:
+                            sections.append((title, section_text))
 
-        return result
+                    # Don't increment i here, we're already at the next section
+                    continue
+
+            i += 1
+
+        return sections
 
     def _split_sentences(self, text: str) -> List[str]:
         """Split text into sentences."""
         # Simple sentence splitter (splits on . ! ?)
         sentences = re.split(r"(?<=[.!?])\s+", text)
         return [s.strip() for s in sentences if s.strip()]
-
-    def _group_sentences(self, sentences: List[str]) -> List[str]:
-        """Group sentences into chunks of target size."""
-        chunks = []
-        current_chunk = []
-        current_words = 0
-
-        for sentence in sentences:
-            sentence_words = self._count_words(sentence)
-
-            # If adding this sentence exceeds max, save current chunk
-            if current_words + sentence_words > self.max_words and current_chunk:
-                chunks.append(" ".join(current_chunk))
-                current_chunk = []
-                current_words = 0
-
-            current_chunk.append(sentence)
-            current_words += sentence_words
-
-            # If we've reached target size, save chunk
-            if current_words >= self.target_words:
-                chunks.append(" ".join(current_chunk))
-                current_chunk = []
-                current_words = 0
-
-        # Add remaining sentences
-        if current_chunk:
-            chunks.append(" ".join(current_chunk))
-
-        return chunks
-
-    def _get_overlap_text(self, text: str) -> str:
-        """Get the last N words for overlap."""
-        words = text.split()
-        if len(words) <= self.overlap_words:
-            return text
-
-        # Take last overlap_words words
-        overlap = words[-self.overlap_words :]
-        return " ".join(overlap)
 
     def _count_words(self, text: str) -> int:
         """Count words in text."""

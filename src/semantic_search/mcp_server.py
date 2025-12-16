@@ -49,7 +49,7 @@ from semantic_search.searcher import SemanticSearcher
 
 # Configuration
 INDEX_FILE = os.path.join(
-    os.path.dirname(__file__), "..", "..", ".cache", "alice_index.pkl"
+    os.path.dirname(__file__), "..", "..", ".cache", "leslie_cheung_index.pkl"
 )
 
 # Global state
