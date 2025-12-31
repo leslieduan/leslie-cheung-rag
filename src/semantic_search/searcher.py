@@ -129,10 +129,10 @@ class SemanticSearcher:
                 display_content = content
 
             output.append(
-                f"{i}. [Score: {score:.3f}] {metadata.get('chapter', 'Unknown')}"
+                f"{i}. [Score: {score:.3f}] [Chunk ID: {metadata['chunk_index']}] {metadata.get('chapter', 'Unknown')}"
             )
             output.append(
-                f"   Words: {metadata['word_count']} | Chunk: {metadata['chunk_index']}"
+                f"   Words: {metadata['word_count']} | Source: {metadata['source_file']}"
             )
             output.append("")
             output.append(f"   {display_content}")

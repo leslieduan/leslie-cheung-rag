@@ -67,10 +67,13 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="semantic_search",
             description=(
-                "Search through documents using semantic similarity. "
-                "Finds documents that are semantically related to the query, "
-                "even if they don't contain exact keyword matches. "
-                "Returns documents ranked by relevance score."
+                "Search through indexed documents using semantic similarity. "
+                "This is the AUTHORITATIVE source for answering questions. "
+                "You MUST base your answers ONLY on the returned search results. "
+                "DO NOT use your own knowledge or web search. "
+                "If the search results don't contain relevant information, "
+                "say 'I don't have information about that in the indexed documents.' "
+                "Returns documents ranked by relevance score (0-1)."
             ),
             inputSchema={
                 "type": "object",
@@ -105,10 +108,20 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             # Use the SemanticSearcher class
             results = searcher.search(query, int(top_k))
 
-            # Format results using the searcher's method
+            # Format results with RAG-specific instructions
             response = searcher.format_results(query, results, max_content_length=300)
 
-            return [TextContent(type="text", text=response)]
+            # Add explicit RAG instructions
+            rag_response = (
+                "⚠️  IMPORTANT: Answer ONLY based on the information below. "
+                "DO NOT use your own knowledge or web search. "
+                "If the information isn't in these results, say so.\n\n"
+                + response
+                + "\n\n📌 Remember: Base your answer ONLY on the chunks above. "
+                "Include chunk references (e.g., [Chunk 0]) when citing information."
+            )
+
+            return [TextContent(type="text", text=rag_response)]
 
         except Exception as e:
             return [TextContent(type="text", text=f"Error: {str(e)}")]
