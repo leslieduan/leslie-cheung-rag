@@ -44,11 +44,16 @@ def index_main():
         help="Target words per chunk (default: 400)",
     )
     parser.add_argument(
-        "-t",
-        "--threshold",
-        type=float,
-        default=0.5,
-        help="Similarity threshold for semantic chunking (default: 0.5)",
+        "--max-words",
+        type=int,
+        default=600,
+        help="Maximum words before forcing a split (default: 600)",
+    )
+    parser.add_argument(
+        "--min-words",
+        type=int,
+        default=50,
+        help="Minimum words for a valid chunk (default: 50)",
     )
     parser.add_argument(
         "-b",
@@ -66,8 +71,9 @@ def index_main():
     # Create indexer and index document
     indexer = DocumentIndexer(
         target_words=args.words,
+        max_words=args.max_words,
+        min_words=args.min_words,
         batch_size=args.batch_size,
-        similarity_threshold=args.threshold,
     )
 
     try:

@@ -22,27 +22,30 @@ class DocumentIndexer:
         self,
         model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
         target_words: int = 400,
+        max_words: int = 600,
+        min_words: int = 50,
         batch_size: int = 32,
-        similarity_threshold: float = 0.5,
     ):
         """
         Initialize the indexer.
 
         Args:
-            model_name: SentenceTransformer model to use
+            model_name: SentenceTransformer model to use for embeddings
             target_words: Target words per chunk
+            max_words: Maximum words before forcing a split
+            min_words: Minimum words for a valid chunk
             batch_size: Batch size for embedding generation
-            similarity_threshold: Threshold for semantic chunking
         """
         self.model_name = model_name
         self.target_words = target_words
+        self.max_words = max_words
+        self.min_words = min_words
         self.batch_size = batch_size
-        self.similarity_threshold = similarity_threshold
         self.model: Optional[SentenceTransformer] = None
         self.chunker = DocumentChunker(
             target_words=target_words,
-            similarity_threshold=similarity_threshold,
-            model_name=model_name,
+            max_words=max_words,
+            min_words=min_words,
         )
 
     def load_model(self):
@@ -79,15 +82,15 @@ class DocumentIndexer:
         if verbose:
             print(f"   ✓ Loaded {word_count:,} words")
 
-        # Chunk document using semantic chunking
+        # Chunk document using hybrid chunking
         if verbose:
-            print("\n2. Chunking document (semantic strategy)...")
+            print("\n2. Chunking document (structure-based strategy)...")
 
         source_filename = os.path.basename(filepath)
         chunks = self.chunker.chunk_text(text, source_file=source_filename)
 
         if verbose:
-            print(f"   ✓ Created {len(chunks)} semantic chunks")
+            print(f"   ✓ Created {len(chunks)} chunks")
             avg_words = np.mean([c.metadata["word_count"] for c in chunks])
             print(f"   ✓ Average chunk size: {avg_words:.0f} words")
 

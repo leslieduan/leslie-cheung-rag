@@ -51,7 +51,7 @@
 
 - [ ] Add context window retrieval (return neighboring chunks)
 - [ ] Vector database integration (FAISS/ChromaDB)
-- [ ] Traditional RAG integration with LLM
+- [x] Traditional RAG integration with LLM
 - [x] Test MCP server with Claude Desktop
 
 ---

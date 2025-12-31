@@ -1,16 +1,13 @@
 """
 Document Chunker
 
-Splits large text documents into smaller chunks for embedding and semantic search.
-Supports semantic chunking strategies.
+Splits Wikipedia documents into chunks using section structure and paragraph boundaries.
+Fast and efficient chunking without requiring ML models.
 """
 
 import re
 from dataclasses import dataclass
 from typing import List, Optional
-
-import numpy as np
-from sentence_transformers import SentenceTransformer
 
 
 @dataclass
@@ -23,122 +20,111 @@ class Chunk:
 
 
 class DocumentChunker:
-    """Chunks Wikipedia documents using semantic similarity for topic boundary detection."""
+    """Chunks Wikipedia documents using section structure and paragraph boundaries."""
 
     def __init__(
         self,
         target_words: int = 400,
         max_words: int = 600,
         min_words: int = 50,
-        similarity_threshold: float = 0.5,
-        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
     ):
         """
-        Initialize the semantic chunker.
+        Initialize the chunker.
 
         Args:
             target_words: Target number of words per chunk
             max_words: Maximum words before forcing a split
             min_words: Minimum words for a valid chunk
-            similarity_threshold: Threshold for semantic boundary detection
-            model_name: Sentence transformer model for semantic chunking
         """
         self.target_words = target_words
         self.max_words = max_words
         self.min_words = min_words
-        self.similarity_threshold = similarity_threshold
-
-        print(f"Loading model for semantic chunking: {model_name}")
-        self.model = SentenceTransformer(model_name)
 
     def chunk_text(
         self, text: str, source_file: str = "unknown", metadata: Optional[dict] = None
     ) -> List[Chunk]:
         """
-        Semantic chunking based on topic coherence.
+        Chunk Wikipedia document using section structure and paragraph boundaries.
 
-        Uses sentence embeddings to detect topic boundaries by measuring
-        similarity between adjacent sentences. Creates chunks when similarity drops.
+        Uses Wikipedia's natural section divisions and respects paragraph breaks.
+        For large sections, splits by paragraphs to maintain target chunk size.
+
+        Args:
+            text: The Wikipedia cleaned text to chunk
+            source_file: Source filename for metadata
+            metadata: Additional metadata to include
+
+        Returns:
+            List of Chunk objects
         """
         chunks = []
-
-        # Split text into sections (Wikipedia cleaned format has === markers)
         sections = self._split_into_sections(text)
 
         for section_title, section_text in sections:
-            # Split section into sentences
-            sentences = self._split_sentences(section_text)
+            section_words = self._count_words(section_text)
 
-            if not sentences:
+            # Small section? Keep as single chunk
+            if section_words <= self.max_words:
+                chunk = self._create_chunk(
+                    content=section_text,
+                    chunk_index=len(chunks),
+                    source_file=source_file,
+                    chapter=section_title,
+                    metadata=metadata,
+                )
+                chunks.append(chunk)
                 continue
 
-            # Embed all sentences at once (batch processing)
-            print(f"  Processing section: {section_title} ({len(sentences)} sentences)")
-            embeddings = self.model.encode(
-                sentences,
-                convert_to_numpy=True,
-                normalize_embeddings=True,
-                show_progress_bar=False,
-            )
+            # Large section? Split by paragraphs
+            paragraphs = [p.strip() for p in section_text.split("\n\n") if p.strip()]
+            current = []
+            current_words = 0
 
-            # Calculate similarity distances between adjacent sentences
-            similarities = []
-            for i in range(len(embeddings) - 1):
-                similarity = np.dot(embeddings[i], embeddings[i + 1])
-                similarities.append(similarity)
+            for para in paragraphs:
+                para_words = self._count_words(para)
 
-            # Find chunk boundaries where similarity drops
-            current_chunk_sentences = [sentences[0]]
-            current_words = self._count_words(sentences[0])
+                # Skip very short paragraphs
+                if para_words < 10:
+                    continue
 
-            for i in range(1, len(sentences)):
-                sentence_words = self._count_words(sentences[i])
-
-                # Check if we should create a boundary
-                should_split = False
-
-                # Similarity-based boundary
-                if similarities[i - 1] < self.similarity_threshold:
-                    should_split = True
-
-                # Force split if max words exceeded
-                if current_words + sentence_words > self.max_words:
-                    should_split = True
-
-                # Don't split if below min words (unless similarity is very low)
-                if (
-                    current_words < self.min_words
-                    and similarities[i - 1] >= self.similarity_threshold * 0.7
-                ):
-                    should_split = False
-
-                if should_split and current_chunk_sentences:
-                    # Create chunk from accumulated sentences
-                    chunk_content = " ".join(current_chunk_sentences)
-                    if self._count_words(chunk_content) >= self.min_words:
-                        chunk = self._create_chunk(
-                            content=chunk_content.strip(),
-                            chunk_index=len(chunks),
-                            source_file=source_file,
-                            chapter=section_title,
-                            metadata=metadata,
-                        )
-                        chunks.append(chunk)
-
-                    # Start new chunk
-                    current_chunk_sentences = [sentences[i]]
-                    current_words = sentence_words
-                else:
-                    # Add sentence to current chunk
-                    current_chunk_sentences.append(sentences[i])
-                    current_words += sentence_words
-
-            # Add final chunk from this section
-            if current_chunk_sentences:
-                chunk_content = " ".join(current_chunk_sentences)
-                if self._count_words(chunk_content) >= self.min_words:
+                # Would adding this paragraph exceed max?
+                if current_words + para_words > self.max_words and current:
+                    # Save current chunk
                     chunk = self._create_chunk(
-                        content=chunk_content.strip(),
+                        content="\n\n".join(current),
+                        chunk_index=len(chunks),
+                        source_file=source_file,
+                        chapter=section_title,
+                        metadata=metadata,
+                    )
+                    chunks.append(chunk)
+                    current = [para]
+                    current_words = para_words
+                # Have we reached target size?
+                elif current_words + para_words >= self.target_words and current:
+                    # Add this paragraph and create chunk
+                    current.append(para)
+                    chunk = self._create_chunk(
+                        content="\n\n".join(current),
+                        chunk_index=len(chunks),
+                        source_file=source_file,
+                        chapter=section_title,
+                        metadata=metadata,
+                    )
+                    chunks.append(chunk)
+                    current = []
+                    current_words = 0
+                else:
+                    # Accumulate paragraph
+                    current.append(para)
+                    current_words += para_words
+
+            # Add remaining paragraphs if they meet minimum
+            if current:
+                combined = "\n\n".join(current)
+                if self._count_words(combined) >= self.min_words:
+                    chunk = self._create_chunk(
+                        content=combined,
                         chunk_index=len(chunks),
                         source_file=source_file,
                         chapter=section_title,
@@ -202,12 +188,6 @@ class DocumentChunker:
             i += 1
 
         return sections
-
-    def _split_sentences(self, text: str) -> List[str]:
-        """Split text into sentences."""
-        # Simple sentence splitter (splits on . ! ?)
-        sentences = re.split(r"(?<=[.!?])\s+", text)
-        return [s.strip() for s in sentences if s.strip()]
 
     def _count_words(self, text: str) -> int:
         """Count words in text."""
