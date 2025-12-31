@@ -436,7 +436,7 @@ Claude will use the `semantic_search` tool automatically.
 
 ### Project Structure
 
-See [STRUCTURE.md](STRUCTURE.md) for detailed code organization.
+The project follows a clean organization with core library code in `src/semantic_search/`, utility scripts in `scripts/`, and documentation in `docs/`. See the root README for the complete directory tree.
 
 ### Adding a New Wikipedia Article
 
@@ -516,7 +516,7 @@ print(len(results), 'results found')
 - [Model Context Protocol](https://modelcontextprotocol.io/)
 - [Installation Guide](INSTALLATION.md)
 - [Claude Desktop Setup](CLAUDE_DESKTOP_SETUP.md)
-- [Project Structure](STRUCTURE.md)
+- [RAG Grounding Guide](RAG_GUIDE.md)
 
 ## License
 

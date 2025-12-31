@@ -45,11 +45,11 @@ source .venv/bin/activate  # macOS/Linux
 # or
 .venv\Scripts\activate     # Windows
 
-# 4. Install dependencies
-uv pip install -r requirements.txt
+# 4. Install package with CLI commands
+uv pip install -e .
 
 # Done! Test it:
-python scripts/index.py
+semantic-index --help
 ```
 
 ## Installation Options
@@ -133,11 +133,14 @@ pip install -e .
 # Check if dependencies are installed
 uv pip list
 
-# Test indexing
-python scripts/index.py data/alice.txt
+# Test CLI commands
+semantic-index --help
+semantic-search --help
 
-# Test search
-python scripts/search_cli.py "white rabbit"
+# Test full workflow
+python scripts/wiki_text_process.py  # Fetch Wikipedia article
+semantic-index                       # Index the article
+semantic-search                      # Search interactively
 ```
 
 ## Common Issues
@@ -230,5 +233,5 @@ uv pip install -r requirements.txt
 After installation:
 1. Read [Quick Start](../README.md#quick-start)
 2. Try [indexing a document](../README.md#quick-start)
-3. Explore [project structure](STRUCTURE.md)
-4. Set up [MCP server](MCP_SETUP.md) for agentic RAG
+3. Set up [Claude Desktop integration](CLAUDE_DESKTOP_SETUP.md) for agentic RAG
+4. Learn about [RAG grounding strategies](RAG_GUIDE.md)

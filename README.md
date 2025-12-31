@@ -1,10 +1,10 @@
 # Wikipedia Semantic Search
 
-A semantic search engine for Wikipedia articles using sentence transformers and semantic chunking. Search through Wikipedia content using natural language queries with intelligent topic-based chunking.
+A semantic search engine for Wikipedia articles using sentence transformers. Search through Wikipedia content using natural language queries with structure-based chunking that respects Wikipedia's natural organization.
 
 ## Features
 
-- 🧠 **Semantic Chunking** - Automatically detects topic boundaries using sentence similarity
+- 🧠 **Structure-Based Chunking** - Uses Wikipedia sections and paragraphs as natural boundaries
 - 🔍 **Natural Language Search** - Query Wikipedia content conversationally
 - 🚀 **Fast Installation** - Uses uv for 10-100x faster package installation
 - 🤖 **MCP Server** - Integrates with Claude Desktop for agentic RAG
@@ -48,14 +48,14 @@ python scripts/wiki_text_process.py
 # Creates: data/Leslie_Cheung_cleaned.txt
 ```
 
-### 2. Index with Semantic Chunking
+### 2. Index with Structure-Based Chunking
 
 ```bash
-# Index using semantic chunking (detects topic boundaries)
+# Index using structure-based chunking
 semantic-index
 
 # Or with custom options
-semantic-index --words 400 --threshold 0.5
+semantic-index --words 400 --max-words 600 --min-words 50
 ```
 
 ### 3. Search
@@ -74,23 +74,23 @@ print(results)
 "
 ```
 
-## How Semantic Chunking Works
+## How Structure-Based Chunking Works
 
-Unlike traditional fixed-size chunking, semantic chunking detects topic boundaries:
+Uses Wikipedia's natural organization instead of fixed-size or ML-based chunking:
 
-1. **Splits Wikipedia sections** - Parses `===` markers
-2. **Embeds sentences** - Converts each sentence to a 384-dim vector
-3. **Calculates similarity** - Measures how related adjacent sentences are
-4. **Creates boundaries** - Splits when similarity drops below threshold (0.5)
-5. **Respects size limits** - Enforces min (50 words) and max (600 words) constraints
+1. **Splits Wikipedia sections** - Uses `===` section markers as primary boundaries
+2. **Preserves small sections** - Keeps sections under 600 words intact
+3. **Splits large sections** - Divides sections over 600 words by paragraph breaks
+4. **Merges tiny sections** - Combines sections under 50 words with adjacent ones
+5. **Maintains metadata** - Tracks section names, word counts, and chunk indices
 
-**Result**: Chunks align with topic boundaries, keeping related content together for better retrieval quality.
+**Result**: Chunks align with Wikipedia's natural organization, keeping related content together for better retrieval quality.
 
 ## Documentation
 
 - [Installation Guide](docs/INSTALLATION.md) - Detailed installation with uv
-- [MCP Server Setup](docs/MCP_SETUP.md) - Integrate with Claude Desktop
-- [Project Structure](docs/STRUCTURE.md) - Codebase organization
+- [Claude Desktop Setup](docs/CLAUDE_DESKTOP_SETUP.md) - Integrate with Claude Desktop via MCP
+- [RAG Guide](docs/RAG_GUIDE.md) - RAG grounding strategies and MCP tool descriptions
 - [Full Documentation](docs/README.md) - Complete guide
 
 ## Project Structure
@@ -120,14 +120,15 @@ After installation, you get two commands:
 ### `semantic-index` - Index Wikipedia articles
 
 ```bash
-semantic-index                           # Index default file
-semantic-index path/to/article.txt       # Index specific file
-semantic-index --words 400 --threshold 0.5  # Custom parameters
+semantic-index                              # Index default file
+semantic-index path/to/article.txt          # Index specific file
+semantic-index --words 400 --max-words 600  # Custom parameters
 ```
 
 **Options:**
 - `--words, -w` - Target words per chunk (default: 400)
-- `--threshold, -t` - Similarity threshold (default: 0.5, lower = more splits)
+- `--max-words` - Maximum words before forcing split (default: 600)
+- `--min-words` - Minimum words for valid chunk (default: 50)
 - `--batch-size, -b` - Embedding batch size (default: 32)
 - `--output, -o` - Output index file
 
@@ -147,7 +148,8 @@ from semantic_search import DocumentIndexer, SemanticSearcher
 # Index a Wikipedia article
 indexer = DocumentIndexer(
     target_words=400,
-    similarity_threshold=0.5
+    max_words=600,
+    min_words=50
 )
 indexer.index_document(
     "data/Leslie_Cheung_cleaned.txt",
@@ -160,10 +162,10 @@ searcher.load()
 results = searcher.search("Who is Leslie Cheung?", top_k=5)
 
 # Display results
-for chunk, score in results:
+for chunk_data, score in results:
     print(f"Score: {score:.3f}")
-    print(f"Section: {chunk['metadata']['chapter']}")
-    print(chunk['content'][:200])
+    print(f"Section: {chunk_data['metadata']['chapter']}")
+    print(chunk_data['content'][:200])
     print()
 ```
 
@@ -190,7 +192,7 @@ uv pip install -e ".[mcp]"
 # 3. Restart Claude Desktop
 ```
 
-See [MCP_SETUP.md](docs/MCP_SETUP.md) for details.
+See [CLAUDE_DESKTOP_SETUP.md](docs/CLAUDE_DESKTOP_SETUP.md) for details.
 
 ## Requirements
 
