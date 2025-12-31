@@ -109,7 +109,8 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             results = searcher.search(query, int(top_k))
 
             # Format results with RAG-specific instructions
-            response = searcher.format_results(query, results, max_content_length=300)
+            # Show full chunks (no truncation) since chunks are already well-sized
+            response = searcher.format_results(query, results, max_content_length=None)
 
             # Add explicit RAG instructions
             rag_response = (

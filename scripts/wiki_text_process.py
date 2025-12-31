@@ -83,13 +83,25 @@ def fetch_and_clean_wikitext(
                 pass
 
     # ------------------------------------------------------------
-    # 5) Return full article (no sections)
+    # 5) Remove File/Image wikilinks (image captions & alt text)
+    # ------------------------------------------------------------
+    for wikilink in list(wikicode.filter_wikilinks(recursive=True)):
+        title = str(wikilink.title).strip()
+        # Remove File: and Image: links (they contain captions & alt text)
+        if title.startswith("File:") or title.startswith("Image:"):
+            try:
+                wikicode.remove(wikilink)
+            except ValueError:
+                pass
+
+    # ------------------------------------------------------------
+    # 6) Return full article (no sections)
     # ------------------------------------------------------------
     if not keep_sections:
         return wikicode.strip_code().strip()
 
     # ------------------------------------------------------------
-    # 6) Extract clean sections
+    # 7) Extract clean sections
     # ------------------------------------------------------------
     sections: Dict[str, str] = {}
 
@@ -127,7 +139,7 @@ def fetch_and_clean_wikitext(
             sections[current_heading] = text
 
     # ------------------------------------------------------------
-    # 7) Drop boilerplate sections
+    # 8) Drop boilerplate sections
     # ------------------------------------------------------------
     sections = {
         title: text

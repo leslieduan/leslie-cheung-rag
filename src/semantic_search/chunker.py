@@ -48,6 +48,7 @@ class DocumentChunker:
 
         Uses Wikipedia's natural section divisions and respects paragraph breaks.
         For large sections, splits by paragraphs to maintain target chunk size.
+        Small sections are accumulated together to meet minimum size requirements.
 
         Args:
             text: The Wikipedia cleaned text to chunk
@@ -60,10 +61,57 @@ class DocumentChunker:
         chunks = []
         sections = self._split_into_sections(text)
 
+        # Accumulator for small sections
+        small_section_accumulator = []
+        small_section_titles = []
+        accumulated_words = 0
+
         for section_title, section_text in sections:
             section_words = self._count_words(section_text)
 
-            # Small section? Keep as single chunk
+            # Small section? Accumulate until min_words
+            if section_words < self.min_words:
+                small_section_accumulator.append(section_text)
+                small_section_titles.append(section_title)
+                accumulated_words += section_words
+
+                # If accumulated sections meet minimum, create chunk
+                if accumulated_words >= self.min_words:
+                    combined_title = " + ".join(small_section_titles)
+                    combined_content = "\n\n".join(small_section_accumulator)
+                    chunk = self._create_chunk(
+                        content=combined_content,
+                        chunk_index=len(chunks),
+                        source_file=source_file,
+                        chapter=combined_title,
+                        metadata=metadata,
+                    )
+                    chunks.append(chunk)
+                    # Reset accumulator
+                    small_section_accumulator = []
+                    small_section_titles = []
+                    accumulated_words = 0
+                continue
+
+            # If we have accumulated small sections, add them first
+            # But only if they meet min_words (otherwise keep accumulating)
+            if small_section_accumulator and accumulated_words >= self.min_words:
+                combined_title = " + ".join(small_section_titles)
+                combined_content = "\n\n".join(small_section_accumulator)
+                chunk = self._create_chunk(
+                    content=combined_content,
+                    chunk_index=len(chunks),
+                    source_file=source_file,
+                    chapter=combined_title,
+                    metadata=metadata,
+                )
+                chunks.append(chunk)
+                # Reset accumulator
+                small_section_accumulator = []
+                small_section_titles = []
+                accumulated_words = 0
+
+            # Medium section? Keep as single chunk
             if section_words <= self.max_words:
                 chunk = self._create_chunk(
                     content=section_text,
@@ -132,6 +180,19 @@ class DocumentChunker:
                     )
                     chunks.append(chunk)
 
+        # Add any remaining accumulated small sections at the end
+        if small_section_accumulator:
+            combined_title = " + ".join(small_section_titles)
+            combined_content = "\n\n".join(small_section_accumulator)
+            chunk = self._create_chunk(
+                content=combined_content,
+                chunk_index=len(chunks),
+                source_file=source_file,
+                chapter=combined_title,
+                metadata=metadata,
+            )
+            chunks.append(chunk)
+
         return chunks
 
     def _split_into_sections(self, text: str) -> List[tuple]:
@@ -172,8 +233,8 @@ class DocumentChunker:
                         if lines[i].startswith("=" * 10):
                             # Found next section, don't increment i
                             break
-                        if lines[i].strip():  # Skip empty lines at boundaries
-                            content_lines.append(lines[i])
+                        # Keep ALL lines including empty ones (for paragraph breaks)
+                        content_lines.append(lines[i])
                         i += 1
 
                     # Add section if it has content
