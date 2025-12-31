@@ -1,6 +1,6 @@
 # Wikipedia Semantic Search - Documentation
 
-Complete guide for the Wikipedia semantic search engine with intelligent topic-based chunking.
+Complete guide for the Wikipedia semantic search engine with structure-based chunking.
 
 ## Table of Contents
 
@@ -15,16 +15,16 @@ Complete guide for the Wikipedia semantic search engine with intelligent topic-b
 
 ## Features
 
-### 🧠 Semantic Chunking
+### 🧠 Structure-Based Chunking
 
-Unlike traditional fixed-size chunking, our system detects topic boundaries:
+Unlike traditional fixed-size chunking, our system uses Wikipedia's natural structure:
 
-- **Sentence Embedding**: Converts each sentence to a 384-dim vector
-- **Similarity Analysis**: Measures how related adjacent sentences are
-- **Boundary Detection**: Creates chunks when similarity drops below threshold
+- **Section-Based**: Uses Wikipedia section markers (===) as primary boundaries
+- **Paragraph-Aware**: Splits large sections by paragraphs when needed
+- **No ML Required**: Fast chunking without embedding sentences
 - **Size Constraints**: Enforces min (50 words) and max (600 words) limits
 
-**Result**: Chunks align with natural topic boundaries, improving retrieval quality.
+**Result**: Chunks align with Wikipedia's natural organization, improving retrieval quality.
 
 ### 🔍 Semantic Search
 
@@ -80,14 +80,14 @@ This fetches the "Leslie_Cheung" Wikipedia page and creates `data/Leslie_Cheung_
 title = "Your_Article_Title"  # e.g., "Albert_Einstein"
 ```
 
-### 2. Index with Semantic Chunking
+### 2. Index with Structure-Based Chunking
 
 ```bash
 semantic-index
 ```
 
 Creates `.cache/leslie_cheung_index.pkl` with:
-- Semantic chunks (topic-aligned)
+- Structure-based chunks (one per Wikipedia section)
 - 384-dim embeddings
 - Metadata (section names, word counts)
 
@@ -113,9 +113,9 @@ Wikipedia Article
       ↓
 Cleaned Text (sections with === markers)
       ↓
-[Semantic Chunker] ── Embeds sentences, detects topic boundaries
+[Structure-Based Chunker] ── Uses sections & paragraphs as boundaries
       ↓
-Chunks (topic-aligned)
+Chunks (section-aligned)
       ↓
 [Indexer] ── Embeds chunks, saves to disk
       ↓
@@ -126,9 +126,9 @@ Index File (.pkl)
 Ranked Results
 ```
 
-### Semantic Chunking Process
+### Structure-Based Chunking Process
 
-**Step 1: Split into sections**
+**Step 1: Parse Wikipedia sections**
 
 ```
 ================================================================================
@@ -148,46 +148,53 @@ Cheung was born in Kowloon...
 
 For each Wikipedia section:
 
-1. **Split into sentences**
+1. **Check section size**
    ```python
-   ["Leslie Cheung was a singer.", "He was born in 1956.", ...]
+   if section_words <= max_words:
+       create_single_chunk(section)  # Keep small sections intact
    ```
 
-2. **Embed sentences** (using sentence-transformers)
+2. **Split large sections by paragraphs**
    ```python
-   embeddings = model.encode(sentences)
-   # [[0.123, -0.456, ...], [0.234, -0.345, ...], ...]
+   paragraphs = section.split("\n\n")
+   current_chunk = []
+   for paragraph in paragraphs:
+       if current_words + paragraph_words > max_words:
+           save_chunk(current_chunk)
+           current_chunk = [paragraph]
+       else:
+           current_chunk.append(paragraph)
    ```
 
-3. **Calculate adjacent similarity**
+3. **Create chunks with metadata**
    ```python
-   similarities = []
-   for i in range(len(embeddings) - 1):
-       sim = embeddings[i] @ embeddings[i+1]  # Dot product
-       similarities.append(sim)
-   ```
-
-4. **Create chunks at boundaries**
-   ```python
-   if similarity < threshold:  # Topic changed!
-       create_new_chunk()
+   chunk = Chunk(
+       content=text,
+       metadata={
+           "source_file": "Leslie_Cheung_cleaned.txt",
+           "chunk_index": 0,
+           "chapter": "Introduction",
+           "word_count": 323
+       }
+   )
    ```
 
 **Example**:
 
 ```
-Sentences:                             Similarity:
-1. "Leslie Cheung was a singer."
-                                       0.85 ← High (same topic)
-2. "He released 40 albums."
-                                       0.78 ← High (same topic)
-3. "He acted in 56 films."
-                                       0.42 ← Low (topic shift!) ⚠️
-4. "Cheung died in 2003."
+Section: "Early life" (1,200 words)
+  Too large for single chunk (max 600 words)
 
-Result: Two chunks
-  Chunk 1: Sentences 1-3 (music career)
-  Chunk 2: Sentences 4+ (death)
+  Split by paragraphs:
+    Paragraph 1: "Cheung was born..." (180 words)
+    Paragraph 2: "He attended school..." (220 words)
+    Paragraph 3: "In his youth..." (240 words)
+    Paragraph 4: "His family..." (560 words - too long!)
+
+  Result: Three chunks
+    Chunk 1: Paragraphs 1-2 (400 words)
+    Chunk 2: Paragraph 3 (240 words)
+    Chunk 3: Paragraph 4 (560 words)
 ```
 
 ### Search Process
@@ -231,16 +238,16 @@ semantic-index data/Albert_Einstein_cleaned.txt
 # Custom parameters
 semantic-index \
   --words 400 \
-  --threshold 0.5 \
+  --max-words 600 \
+  --min-words 50 \
   --batch-size 32 \
   --output .cache/my_index.pkl
 ```
 
 **Parameters:**
 - `--words, -w`: Target words per chunk (default: 400)
-- `--threshold, -t`: Similarity threshold for splitting (default: 0.5)
-  - Lower = more splits (finer granularity)
-  - Higher = fewer splits (larger chunks)
+- `--max-words`: Maximum words before forcing a split (default: 600)
+- `--min-words`: Minimum words for a valid chunk (default: 50)
 - `--batch-size, -b`: Embedding batch size (default: 32)
 - `--output, -o`: Output index file
 
@@ -272,7 +279,8 @@ from semantic_search import DocumentIndexer
 indexer = DocumentIndexer(
     model_name="sentence-transformers/all-MiniLM-L6-v2",
     target_words=400,
-    similarity_threshold=0.5,
+    max_words=600,
+    min_words=50,
     batch_size=32
 )
 
@@ -319,8 +327,7 @@ from semantic_search import DocumentChunker
 chunker = DocumentChunker(
     target_words=400,
     max_words=600,
-    min_words=50,
-    similarity_threshold=0.5
+    min_words=50
 )
 
 # Chunk text
@@ -340,16 +347,14 @@ for chunk in chunks:
 
 ### DocumentChunker
 
-**Purpose**: Chunks Wikipedia documents using semantic similarity.
+**Purpose**: Chunks Wikipedia documents using section structure and paragraph boundaries.
 
 **Constructor:**
 ```python
 DocumentChunker(
     target_words: int = 400,
     max_words: int = 600,
-    min_words: int = 50,
-    similarity_threshold: float = 0.5,
-    model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
+    min_words: int = 50
 )
 ```
 
@@ -365,8 +370,9 @@ DocumentChunker(
 DocumentIndexer(
     model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
     target_words: int = 400,
-    batch_size: int = 32,
-    similarity_threshold: float = 0.5
+    max_words: int = 600,
+    min_words: int = 50,
+    batch_size: int = 32
 )
 ```
 
@@ -395,7 +401,7 @@ SemanticSearcher(
 
 The MCP (Model Context Protocol) server exposes semantic search to LLMs like Claude.
 
-See [MCP_SETUP.md](MCP_SETUP.md) for complete setup instructions.
+See [CLAUDE_DESKTOP_SETUP.md](CLAUDE_DESKTOP_SETUP.md) for complete setup instructions.
 
 **Quick setup:**
 
@@ -458,33 +464,37 @@ See [STRUCTURE.md](STRUCTURE.md) for detailed code organization.
 
 ### Tuning Chunking Parameters
 
-**Similarity Threshold (`--threshold`)**:
-
-- **0.3** - More splits, smaller chunks, finer granularity
-  - Use for: Dense technical content, frequent topic changes
-
-- **0.5** - Balanced (default)
-  - Use for: General Wikipedia articles
-
-- **0.7** - Fewer splits, larger chunks
-  - Use for: Coherent narratives, less topic variation
-
 **Target Words (`--words`)**:
 
 - **200-300** - Smaller chunks, more precise retrieval
   - Use for: Q&A, specific facts
+  - More chunks per section (when sections are large)
 
-- **400-500** - Balanced (default)
+- **400** - Balanced (default)
   - Use for: General purpose
+  - Good balance between precision and context
 
 - **600-800** - Larger chunks, more context
   - Use for: Summarization, broader understanding
+  - Fewer chunks, more complete sections
+
+**Max Words (`--max-words`)**:
+
+- **400** - Force splits more aggressively
+  - Creates smaller, more focused chunks
+
+- **600** - Balanced (default)
+  - Allows reasonable section sizes
+
+- **800-1000** - Allow larger sections
+  - Keeps more context together
+  - Useful for long narrative sections
 
 ### Testing
 
 ```bash
 # Test indexing
-semantic-index --words 400 --threshold 0.5
+semantic-index --words 400 --max-words 600
 
 # Test search
 echo "Who is Leslie Cheung?" | semantic-search
@@ -505,7 +515,7 @@ print(len(results), 'results found')
 - [all-MiniLM-L6-v2 Model Card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
 - [Model Context Protocol](https://modelcontextprotocol.io/)
 - [Installation Guide](INSTALLATION.md)
-- [MCP Server Setup](MCP_SETUP.md)
+- [Claude Desktop Setup](CLAUDE_DESKTOP_SETUP.md)
 - [Project Structure](STRUCTURE.md)
 
 ## License
