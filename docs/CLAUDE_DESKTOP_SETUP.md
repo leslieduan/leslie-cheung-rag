@@ -224,5 +224,3 @@ Test with edge cases (see "Testing RAG Grounding" section) to verify the automat
 - Default: Just ask questions (automatic layer handles it)
 - Stricter: Add per-conversation instructions (Layer 2)
 - Verify: Test with out-of-scope questions (Layer 3)
-
-See [RAG_GUIDE.md](RAG_GUIDE.md) for detailed explanation of how each layer works.

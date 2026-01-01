@@ -516,7 +516,6 @@ print(len(results), 'results found')
 - [Model Context Protocol](https://modelcontextprotocol.io/)
 - [Installation Guide](INSTALLATION.md)
 - [Claude Desktop Setup](CLAUDE_DESKTOP_SETUP.md)
-- [RAG Grounding Guide](RAG_GUIDE.md)
 
 ## License
 

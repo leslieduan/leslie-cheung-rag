@@ -234,4 +234,3 @@ After installation:
 1. Read [Quick Start](../README.md#quick-start)
 2. Try [indexing a document](../README.md#quick-start)
 3. Set up [Claude Desktop integration](CLAUDE_DESKTOP_SETUP.md) for agentic RAG
-4. Learn about [RAG grounding strategies](RAG_GUIDE.md)

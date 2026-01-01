@@ -90,7 +90,6 @@ Uses Wikipedia's natural organization instead of fixed-size or ML-based chunking
 
 - [Installation Guide](docs/INSTALLATION.md) - Detailed installation with uv
 - [Claude Desktop Setup](docs/CLAUDE_DESKTOP_SETUP.md) - Integrate with Claude Desktop via MCP
-- [RAG Guide](docs/RAG_GUIDE.md) - RAG grounding strategies and MCP tool descriptions
 - [Full Documentation](docs/README.md) - Complete guide
 
 ## Project Structure
