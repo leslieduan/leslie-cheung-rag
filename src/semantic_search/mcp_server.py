@@ -45,7 +45,7 @@ uv pip install -e ".[mcp]" did two things:
 if __name__ == "__main__":
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from semantic_search.searcher import SemanticSearcher
+from semantic_search.orchestrator import QueryOrchestrator
 
 # Configuration
 INDEX_FILE = os.path.join(
@@ -53,7 +53,7 @@ INDEX_FILE = os.path.join(
 )
 
 # Global state
-searcher = None
+orchestrator = None
 
 
 # Create MCP server
@@ -105,12 +105,17 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             return [TextContent(type="text", text="Error: query parameter is required")]
 
         try:
-            # Use the SemanticSearcher class
-            results = searcher.search(query, int(top_k))
+            # Use the QueryOrchestrator to execute the search
+            search_result = orchestrator.query(query, top_k=int(top_k))
+
+            # Extract results from orchestrator response
+            results = search_result["results"]
 
             # Format results with RAG-specific instructions
             # Show full chunks (no truncation) since chunks are already well-sized
-            response = searcher.format_results(query, results, max_content_length=None)
+            response = orchestrator.format_results(
+                query, results, max_content_length=None
+            )
 
             # Add explicit RAG instructions
             rag_response = (
@@ -132,13 +137,16 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
 async def main():
     """Run the MCP server."""
-    global searcher
+    global orchestrator
 
-    # Load search index on startup using SemanticSearcher
+    # Load search index on startup using QueryOrchestrator
     print("Loading semantic search index...")
-    searcher = SemanticSearcher(INDEX_FILE)
-    searcher.load(verbose=False)
-    print(f"Loaded {len(searcher.index_data['chunks'])} chunks")
+    orchestrator = QueryOrchestrator(INDEX_FILE)
+    orchestrator.load(verbose=False)
+
+    # Get metadata from orchestrator
+    metadata = orchestrator._get_search_metadata()
+    print(f"Loaded {metadata.get('num_chunks', 'unknown')} chunks")
     print("MCP server ready!")
 
     # Run server
