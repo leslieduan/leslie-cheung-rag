@@ -151,6 +151,50 @@ class DocumentIndexer:
         except:
             pass  # Collection doesn't exist yet
 
+        # Clean up orphaned segments (ChromaDB v1.4.0 manual GC workaround)
+        #
+        # ChromaDB's delete_collection() removes metadata from SQLite but leaves
+        # UUID segment folders on disk. As of v1.4.0, there's no automatic GC.
+        #
+        # This manual cleanup:
+        # 1. Queries SQLite to find segments still referenced by collections
+        # 2. Removes UUID folders that aren't in the segments table
+        # 3. Safe for multi-collection scenarios
+        try:
+            import re
+            import shutil
+            import sqlite3
+
+            # Get active segment IDs from SQLite
+            db_path = os.path.join(chroma_db_path, "chroma.sqlite3")
+            if os.path.exists(db_path):
+                conn = sqlite3.connect(db_path)
+                cursor = conn.cursor()
+                cursor.execute("SELECT id FROM segments WHERE scope = 'VECTOR'")
+                active_segment_ids = {row[0] for row in cursor.fetchall()}
+                conn.close()
+
+                # Find and remove orphaned UUID folders
+                uuid_pattern = re.compile(
+                    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                )
+
+                for item in os.listdir(chroma_db_path):
+                    item_path = os.path.join(chroma_db_path, item)
+                    if os.path.isdir(item_path) and uuid_pattern.match(item):
+                        # Remove if not in active segments
+                        if item not in active_segment_ids:
+                            shutil.rmtree(item_path)
+                            if verbose:
+                                print(
+                                    f"   ✓ Cleaned up orphaned segment: {item[:8]}..."
+                                )
+        except Exception as e:
+            # Don't fail indexing if cleanup fails
+            if verbose:
+                print(f"   ⚠ Warning: Could not clean up orphaned segments: {e}")
+            pass
+
         # Create collection with metadata
         collection = client.create_collection(
             name=collection_name,
