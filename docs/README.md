@@ -89,6 +89,7 @@ semantic-index
 ```
 
 Creates ChromaDB collection in `.chroma/` with:
+
 - Structure-based chunks (one per Wikipedia section)
 - 384-dim embeddings (with HNSW indexing)
 - Metadata (section names, word counts)
@@ -100,6 +101,7 @@ semantic-search
 ```
 
 Enter queries like:
+
 - "Who is Leslie Cheung?"
 - "What films did he act in?"
 - "Tell me about his death"
@@ -108,7 +110,7 @@ Enter queries like:
 
 ### Architecture Overview
 
-```
+```text
 Wikipedia Article
       ↓
 [Wikipedia Fetcher] ── Cleans formatting, removes cruft
@@ -138,7 +140,7 @@ Ranked Results
 
 **Step 1: Parse Wikipedia sections**
 
-```
+```text
 ================================================================================
 Introduction
 ================================================================================
@@ -157,12 +159,14 @@ Cheung was born in Kowloon...
 For each Wikipedia section:
 
 1. **Check section size**
+
    ```python
    if section_words <= max_words:
        create_single_chunk(section)  # Keep small sections intact
    ```
 
 2. **Split large sections by paragraphs**
+
    ```python
    paragraphs = section.split("\n\n")
    current_chunk = []
@@ -189,7 +193,7 @@ For each Wikipedia section:
 
 **Example**:
 
-```
+```text
 Section: "Early life" (1,200 words)
   Too large for single chunk (max 600 words)
 
@@ -254,6 +258,7 @@ semantic-index \
 ```
 
 **Parameters:**
+
 - `--words, -w`: Target words per chunk (default: 400)
 - `--max-words`: Maximum words before forcing a split (default: 600)
 - `--min-words`: Minimum words for a valid chunk (default: 50)
@@ -275,6 +280,7 @@ semantic-search --top-k 10
 ```
 
 **Parameters:**
+
 - `--collection, -c`: ChromaDB collection name (default: wikipedia)
 - `--chroma-db`: ChromaDB directory path (default: .chroma)
 - `--top-k, -k`: Number of results to return (default: 5)
@@ -436,6 +442,7 @@ for chunk in chunks:
 **Purpose**: Abstract interface for embedding model implementations.
 
 **Methods:**
+
 - `embed(texts: List[str], normalize: bool = True) -> np.ndarray`
 - `get_dimension() -> int`
 - `get_model_name() -> str`
@@ -445,6 +452,7 @@ for chunk in chunks:
 **Purpose**: Embedding provider using local SentenceTransformer models.
 
 **Constructor:**
+
 ```python
 SentenceTransformerProvider(
     model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
@@ -452,6 +460,7 @@ SentenceTransformerProvider(
 ```
 
 **Example:**
+
 ```python
 from semantic_search import SentenceTransformerProvider, SentenceTransformerModels
 
@@ -469,6 +478,7 @@ provider = SentenceTransformerProvider(
 **Purpose**: Embedding provider using OpenAI API.
 
 **Constructor:**
+
 ```python
 OpenAIEmbeddingProvider(
     model_name: str = "text-embedding-3-small",
@@ -478,6 +488,7 @@ OpenAIEmbeddingProvider(
 ```
 
 **Example:**
+
 ```python
 from semantic_search import OpenAIEmbeddingProvider
 
@@ -492,6 +503,7 @@ provider = OpenAIEmbeddingProvider(
 **Purpose**: Constants for commonly used SentenceTransformer models.
 
 **Models:**
+
 ```python
 # Fast models (384 dims)
 SentenceTransformerModels.ALL_MINILM_L6_V2      # Fastest, default
@@ -509,6 +521,7 @@ SentenceTransformerModels.PARAPHRASE_MULTILINGUAL_MPNET_BASE_V2
 ```
 
 **Methods:**
+
 - `get_info(model_name: str) -> dict` - Returns model metadata (dims, speed, quality, use_case)
 
 ### DocumentChunker
@@ -516,6 +529,7 @@ SentenceTransformerModels.PARAPHRASE_MULTILINGUAL_MPNET_BASE_V2
 **Purpose**: Chunks Wikipedia documents using section structure and paragraph boundaries.
 
 **Constructor:**
+
 ```python
 DocumentChunker(
     target_words: int = 400,
@@ -525,6 +539,7 @@ DocumentChunker(
 ```
 
 **Methods:**
+
 - `chunk_text(text, source_file, metadata) -> List[Chunk]`
 
 ### DocumentIndexer
@@ -532,6 +547,7 @@ DocumentChunker(
 **Purpose**: Indexes Wikipedia documents by chunking and embedding.
 
 **Constructor:**
+
 ```python
 DocumentIndexer(
     embedding_provider: EmbeddingProvider,
@@ -543,6 +559,7 @@ DocumentIndexer(
 ```
 
 **Methods:**
+
 - `index_document(filepath, collection_name, chroma_db_path, verbose=True) -> Dict`
 
 ### QueryOrchestrator
@@ -550,6 +567,7 @@ DocumentIndexer(
 **Purpose**: Orchestrates RAG queries by coordinating retrieval strategies.
 
 **Constructor:**
+
 ```python
 QueryOrchestrator(
     collection_name: str = "wikipedia",
@@ -559,6 +577,7 @@ QueryOrchestrator(
 ```
 
 **Methods:**
+
 - `load(verbose=True)` - Loads searchers and models
 - `query(user_query, top_k=5, filters=None, strategy="semantic") -> Dict`
 - `format_results(query, results, max_content_length=None) -> str`
@@ -568,6 +587,7 @@ QueryOrchestrator(
 **Purpose**: Searches indexed documents using semantic similarity via ChromaDB.
 
 **Constructor:**
+
 ```python
 SemanticSearcher(
     collection_name: str,
@@ -577,6 +597,7 @@ SemanticSearcher(
 ```
 
 **Methods:**
+
 - `load(verbose=True)` - Loads ChromaDB collection
 - `search(query, top_k=5) -> List[Tuple[Dict, float]]`
 - `format_results(query, results, max_content_length=None) -> str`
@@ -625,17 +646,20 @@ The project follows a clean organization with core library code in `src/semantic
 ### Adding a New Wikipedia Article
 
 1. **Edit the fetcher:**
+
    ```python
    # scripts/wiki_text_process.py, line 144
    title = "Albert_Einstein"  # Change this
    ```
 
 2. **Fetch and clean:**
+
    ```bash
    python scripts/wiki_text_process.py
    ```
 
 3. **Index:**
+
    ```bash
    semantic-index data/Albert_Einstein_cleaned.txt \
      --collection einstein \
@@ -652,10 +676,12 @@ The project follows a clean organization with core library code in `src/semantic
 **Target Words (`--words`)**:
 
 - **200-300** - Smaller chunks, more precise retrieval
+
   - Use for: Q&A, specific facts
   - More chunks per section (when sections are large)
 
 - **400** - Balanced (default)
+
   - Use for: General purpose
   - Good balance between precision and context
 
@@ -666,9 +692,11 @@ The project follows a clean organization with core library code in `src/semantic
 **Max Words (`--max-words`)**:
 
 - **400** - Force splits more aggressively
+
   - Creates smaller, more focused chunks
 
 - **600** - Balanced (default)
+
   - Allows reasonable section sizes
 
 - **800-1000** - Allow larger sections

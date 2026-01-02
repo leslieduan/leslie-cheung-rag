@@ -5,6 +5,7 @@
 This project recommends using **[uv](https://github.com/astral-sh/uv)** - a fast Python package installer written in Rust.
 
 **Benefits:**
+
 - ⚡ **10-100x faster** than pip
 - 🔒 Deterministic installs
 - 🎯 Better dependency resolution
@@ -16,16 +17,19 @@ This project recommends using **[uv](https://github.com/astral-sh/uv)** - a fast
 ### Install uv
 
 **macOS/Linux:**
+
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
 **Windows:**
+
 ```powershell
 powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
 **Or with pip:**
+
 ```bash
 pip install uv
 ```
@@ -63,6 +67,7 @@ uv pip install -r requirements.txt
 ```
 
 **Installs:**
+
 - sentence-transformers
 - numpy
 
@@ -75,6 +80,7 @@ uv pip install -e .
 ```
 
 **Benefits:**
+
 - Can import from anywhere: `from semantic_search import DocumentIndexer`
 - Changes to source code are immediately available
 - No need to reinstall after editing
@@ -88,6 +94,7 @@ uv pip install -e ".[mcp]"
 ```
 
 **Adds:**
+
 - mcp package for Claude Desktop integration
 
 ### Option 4: Development Install
@@ -99,6 +106,7 @@ uv pip install -e ".[dev]"
 ```
 
 **Adds:**
+
 - pytest (testing)
 - black (code formatting)
 - isort (import sorting)
@@ -146,6 +154,7 @@ semantic-search                      # Search interactively
 ## Common Issues
 
 ### uv not found
+
 ```bash
 # Make sure uv is in PATH
 echo $PATH | grep uv
@@ -155,6 +164,7 @@ echo $PATH | grep uv
 ```
 
 ### Virtual environment not activated
+
 ```bash
 # You should see (.venv) in your prompt
 # If not, activate it:
@@ -162,6 +172,7 @@ source .venv/bin/activate
 ```
 
 ### Permission errors
+
 ```bash
 # Don't use sudo with uv or pip
 # Use virtual environment instead
@@ -170,6 +181,7 @@ source .venv/bin/activate
 ```
 
 ### Module not found after install
+
 ```bash
 # Make sure you're in the right directory
 pwd  # Should show .../all-minilm-l6-v2
@@ -184,16 +196,19 @@ uv pip install --force-reinstall -r requirements.txt
 ## Updating Dependencies
 
 ### Update all packages
+
 ```bash
 uv pip install --upgrade -r requirements.txt
 ```
 
 ### Update specific package
+
 ```bash
 uv pip install --upgrade sentence-transformers
 ```
 
 ### Sync with lockfile (future)
+
 ```bash
 # When uv.lock exists
 uv pip sync uv.lock
@@ -217,12 +232,13 @@ uv pip install -r requirements.txt
 
 **Installing sentence-transformers:**
 
-| Tool | Time |
-|------|------|
-| pip | ~2-3 minutes |
-| uv | ~10-20 seconds ⚡ |
+| Tool | Time              |
+| ---- | ----------------- |
+| pip  | ~2-3 minutes      |
+| uv   | ~10-20 seconds ⚡ |
 
 **Why is uv faster?**
+
 - Written in Rust (compiled, not Python)
 - Parallel downloads
 - Smart caching
@@ -231,6 +247,7 @@ uv pip install -r requirements.txt
 ## Next Steps
 
 After installation:
+
 1. Read [Quick Start](../README.md#quick-start)
 2. Try [indexing a document](../README.md#quick-start)
 3. Set up [Claude Desktop integration](CLAUDE_DESKTOP_SETUP.md) for agentic RAG

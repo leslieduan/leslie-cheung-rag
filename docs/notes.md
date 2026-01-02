@@ -6,7 +6,7 @@
 
 计算公式为：
 
-```
+```python
 cos θ = (a · b) / (||a|| · ||b||)
 ```
 
@@ -67,13 +67,13 @@ L2 归一化（L2 normalization）是将向量缩放到单位长度的过程，�
 
 **公式：**
 
-```
+```python
 normalized_vector = vector / ||vector||₂
 ```
 
 其中 `||vector||₂` 是向量的 L2 范数（欧几里得长度）：
 
-```
+```python
 ||a||₂ = sqrt(a₁² + a₂² + ... + aₙ²)
 ```
 
@@ -95,7 +95,7 @@ print(f"L2 norm after: {np.linalg.norm(a_normalized)}")  # 1.0
 
 **验证：**
 
-```
+```python
 sqrt(0.6² + 0.8²) = sqrt(0.36 + 0.64) = sqrt(1.0) = 1.0 ✓
 ```
 
@@ -105,7 +105,7 @@ sqrt(0.6² + 0.8²) = sqrt(0.36 + 0.64) = sqrt(1.0) = 1.0 ✓
 
 **未归一化时：**
 
-```
+```python
 cosine_similarity(a, b) = (a · b) / (||a|| · ||b||)
 ```
 
@@ -113,7 +113,7 @@ cosine_similarity(a, b) = (a · b) / (||a|| · ||b||)
 
 **归一化后：**
 
-```
+```python
 ||a||₂ = 1, ||b||₂ = 1
 cosine_similarity(a, b) = (a · b) / (1 · 1) = a · b
 ```

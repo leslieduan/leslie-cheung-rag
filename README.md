@@ -103,7 +103,7 @@ This README provides a quick start guide and overview. For comprehensive documen
 
 ## Project Structure
 
-```
+```text
 .
 ├── src/semantic_search/      # Core library
 │   ├── __init__.py
