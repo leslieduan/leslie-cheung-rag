@@ -8,7 +8,8 @@ import os
 from typing import Dict, List, Tuple
 
 import chromadb
-from sentence_transformers import SentenceTransformer
+
+from .embeddings import EmbeddingProvider
 
 
 class SemanticSearcher:
@@ -16,28 +17,27 @@ class SemanticSearcher:
 
     def __init__(
         self,
-        collection_name: str = "wikipedia",
-        chroma_db_path: str = ".chroma",
-        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+        collection_name: str,
+        chroma_db_path: str,
+        embedding_provider: EmbeddingProvider,
     ):
         """
         Initialize the searcher.
 
         Args:
-            collection_name: Name of the ChromaDB collection (default: "wikipedia")
-            chroma_db_path: Directory path where ChromaDB stores data (default: ".chroma")
-            model_name: SentenceTransformer model to use
+            collection_name: Name of the ChromaDB collection
+            chroma_db_path: Directory path where ChromaDB stores data
+            embedding_provider: Provider for embedding queries
         """
         self.collection_name = collection_name
         self.chroma_db_path = chroma_db_path
-        self.model_name = model_name
+        self.embedding_provider = embedding_provider
         self.collection = None
         self.client = None
-        self.model = None
 
     def load(self, verbose: bool = True) -> None:
         """
-        Load the ChromaDB collection and model.
+        Load the ChromaDB collection.
 
         Args:
             verbose: Whether to print loading info
@@ -62,11 +62,9 @@ class SemanticSearcher:
         if verbose:
             print(f"📚 Loaded ChromaDB collection: {self.collection_name}")
             print(f"   Chunks: {self.collection.count()}")
-            print(f"   Model: {self.collection.metadata.get('model', self.model_name)}")
+            print(f"   Model: {self.collection.metadata.get('model', 'unknown')}")
+            print(f"   Using: {self.embedding_provider.get_model_name()}")
             print()
-
-        # Load sentence transformer model
-        self.model = SentenceTransformer(self.model_name)
 
     def get_metadata(self) -> Dict:
         """
@@ -81,10 +79,14 @@ class SemanticSearcher:
         return {
             "source_files": [self.collection.metadata.get("source_file", "unknown")],
             "num_chunks": self.collection.count(),
-            "model": self.collection.metadata.get("model", self.model_name),
+            "model": self.collection.metadata.get("model", "unknown"),
             "created_at": self.collection.metadata.get("created_at", "unknown"),
             "total_words": int(self.collection.metadata.get("total_words", 0)),
-            "embedding_dim": int(self.collection.metadata.get("embedding_dim", 384)),
+            "embedding_dim": int(
+                self.collection.metadata.get(
+                    "embedding_dim", self.embedding_provider.get_dimension()
+                )
+            ),
         }
 
     def search(self, query: str, top_k: int = 5) -> List[Tuple[Dict, float]]:
@@ -98,13 +100,11 @@ class SemanticSearcher:
         Returns:
             List of (chunk, score) tuples
         """
-        if self.collection is None or self.model is None:
+        if self.collection is None:
             raise RuntimeError("Searcher not loaded. Call load() first.")
 
-        # Embed query
-        query_embedding = self.model.encode(
-            query, convert_to_numpy=True, normalize_embeddings=True
-        )
+        # Embed query using provider
+        query_embedding = self.embedding_provider.embed([query], normalize=True)[0]
 
         # Query ChromaDB
         chroma_results = self.collection.query(

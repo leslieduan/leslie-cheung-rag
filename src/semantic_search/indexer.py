@@ -6,13 +6,13 @@ Handles Wikipedia document indexing: reading, chunking, embedding, and persistin
 
 import os
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict
 
 import chromadb
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
 from .chunker import DocumentChunker
+from .embeddings import EmbeddingProvider
 
 
 class DocumentIndexer:
@@ -20,7 +20,7 @@ class DocumentIndexer:
 
     def __init__(
         self,
-        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+        embedding_provider: EmbeddingProvider,
         target_words: int = 400,
         max_words: int = 600,
         min_words: int = 50,
@@ -30,28 +30,22 @@ class DocumentIndexer:
         Initialize the indexer.
 
         Args:
-            model_name: SentenceTransformer model to use for embeddings
+            embedding_provider: Provider for generating embeddings
             target_words: Target words per chunk
             max_words: Maximum words before forcing a split
             min_words: Minimum words for a valid chunk
             batch_size: Batch size for embedding generation
         """
-        self.model_name = model_name
+        self.embedding_provider = embedding_provider
         self.target_words = target_words
         self.max_words = max_words
         self.min_words = min_words
         self.batch_size = batch_size
-        self.model: Optional[SentenceTransformer] = None
         self.chunker = DocumentChunker(
             target_words=target_words,
             max_words=max_words,
             min_words=min_words,
         )
-
-    def load_model(self):
-        """Load the sentence transformer model."""
-        if self.model is None:
-            self.model = SentenceTransformer(self.model_name)
 
     def index_document(
         self,
@@ -113,25 +107,17 @@ class DocumentIndexer:
             if len(sections) > 5:
                 print(f"      ... and {len(sections) - 5} more")
 
-        # Load model
+        # Generate embeddings using provider
         if verbose:
-            print(f"\n3. Loading model: {self.model_name}...")
-        self.load_model()
-        if verbose:
-            print("   ✓ Model loaded")
-
-        # Generate embeddings
-        if verbose:
-            print(f"\n4. Generating embeddings (batch_size={self.batch_size})...")
+            print(
+                f"\n3. Generating embeddings using {self.embedding_provider.get_model_name()}..."
+            )
+            print(f"   Embedding dimension: {self.embedding_provider.get_dimension()}")
 
         chunk_texts = [chunk.content for chunk in chunks]
-        embeddings = self.model.encode(
-            chunk_texts,
-            batch_size=self.batch_size,
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-            show_progress_bar=verbose,
-        )
+
+        # Use embedding provider (handles batching internally for API providers)
+        embeddings = self.embedding_provider.embed(chunk_texts, normalize=True)
 
         if verbose:
             print(f"   ✓ Generated {len(embeddings)} embeddings")
@@ -200,10 +186,10 @@ class DocumentIndexer:
             name=collection_name,
             metadata={
                 "source_file": source_filename,
-                "model": self.model_name,
+                "model": self.embedding_provider.get_model_name(),
                 "created_at": datetime.now().isoformat(),
                 "total_words": str(word_count),
-                "embedding_dim": str(embeddings.shape[1]),
+                "embedding_dim": str(self.embedding_provider.get_dimension()),
                 "num_chunks": str(len(chunks)),
             },
         )

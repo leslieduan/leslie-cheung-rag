@@ -8,8 +8,9 @@ import argparse
 import os
 import sys
 
+from .embeddings import SentenceTransformerProvider
 from .indexer import DocumentIndexer
-from .searcher import SemanticSearcher
+from .orchestrator import QueryOrchestrator
 
 
 def index_main():
@@ -67,11 +68,21 @@ def index_main():
         default=32,
         help="Batch size for encoding (default: 32)",
     )
+    parser.add_argument(
+        "-m",
+        "--model",
+        default="sentence-transformers/all-MiniLM-L6-v2",
+        help="Embedding model to use (default: sentence-transformers/all-MiniLM-L6-v2)",
+    )
 
     args = parser.parse_args()
 
-    # Create indexer and index document
+    # Create embedding provider
+    embedding_provider = SentenceTransformerProvider(model_name=args.model)
+
+    # Create indexer with embedding provider
     indexer = DocumentIndexer(
+        embedding_provider=embedding_provider,
         target_words=args.words,
         max_words=args.max_words,
         min_words=args.min_words,
@@ -126,19 +137,32 @@ def search_main():
         default=5,
         help="Number of results to return (default: 5)",
     )
+    parser.add_argument(
+        "-m",
+        "--model",
+        default="sentence-transformers/all-MiniLM-L6-v2",
+        help="Embedding model to use (default: sentence-transformers/all-MiniLM-L6-v2)",
+    )
 
     args = parser.parse_args()
 
-    # Load searcher
+    # Create embedding provider
+    embedding_provider = SentenceTransformerProvider(model_name=args.model)
+
+    # Load orchestrator
     try:
-        searcher = SemanticSearcher(args.collection, args.chroma_db)
-        searcher.load()
+        orchestrator = QueryOrchestrator(
+            collection_name=args.collection,
+            chroma_db_path=args.chroma_db,
+            embedding_provider=embedding_provider,
+        )
+        orchestrator.load()
     except FileNotFoundError as e:
         print(f"\n❌ Error: {e}", file=sys.stderr)
         print(f"\n💡 Run 'semantic-index' first to create an index", file=sys.stderr)
         return 1
 
-    metadata = searcher.get_metadata()
+    metadata = orchestrator._get_search_metadata()
 
     print("\n🔍 Semantic Search")
     print("=" * 60)
@@ -157,12 +181,13 @@ def search_main():
                 print("\n👋 Goodbye!")
                 break
 
-            # Perform search
-            results = searcher.search(query, top_k=args.top_k)
+            # Perform search using orchestrator
+            search_result = orchestrator.query(query, top_k=args.top_k)
+            results = search_result["results"]
 
             # Display results
             print()
-            print(searcher.format_results(query, results))
+            print(orchestrator.format_results(query, results))
             print()
 
         except KeyboardInterrupt:

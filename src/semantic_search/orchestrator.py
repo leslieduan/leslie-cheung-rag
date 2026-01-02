@@ -8,6 +8,7 @@ and data access (searchers, indexes).
 
 from typing import Dict, List, Optional, Tuple
 
+from .embeddings import EmbeddingProvider, SentenceTransformerProvider
 from .searcher import SemanticSearcher
 
 
@@ -24,7 +25,7 @@ class QueryOrchestrator:
         self,
         collection_name: str = "wikipedia",
         chroma_db_path: str = ".chroma",
-        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+        embedding_provider: Optional[EmbeddingProvider] = None,
     ):
         """
         Initialize the orchestrator.
@@ -32,15 +33,24 @@ class QueryOrchestrator:
         Args:
             collection_name: Name of the ChromaDB collection
             chroma_db_path: Directory path where ChromaDB stores data
-            model_name: SentenceTransformer model to use
+            embedding_provider: Embedding provider to use for both indexing
+                              and searching. If None, defaults to
+                              SentenceTransformerProvider with all-MiniLM-L6-v2.
         """
         self.collection_name = collection_name
         self.chroma_db_path = chroma_db_path
-        self.model_name = model_name
 
-        # Initialize retrieval components
+        # Default to SentenceTransformer for backward compatibility
+        if embedding_provider is None:
+            embedding_provider = SentenceTransformerProvider(
+                model_name="sentence-transformers/all-MiniLM-L6-v2"
+            )
+
+        self.embedding_provider = embedding_provider
+
+        # Initialize retrieval components with dependency injection
         self.semantic_searcher = SemanticSearcher(
-            collection_name, chroma_db_path, model_name
+            collection_name, chroma_db_path, embedding_provider
         )
 
         # Future: Add other searchers
