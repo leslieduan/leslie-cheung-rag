@@ -67,7 +67,7 @@ semantic-search
 # Or use in Python
 python -c "
 from semantic_search import SemanticSearcher
-searcher = SemanticSearcher('.cache/leslie_cheung_index.pkl')
+searcher = SemanticSearcher(collection_name='wikipedia', chroma_db_path='.chroma')
 searcher.load()
 results = searcher.search('Who is Leslie Cheung?', top_k=3)
 print(results)
@@ -134,9 +134,9 @@ semantic-index --words 400 --max-words 600  # Custom parameters
 ### `semantic-search` - Interactive search
 
 ```bash
-semantic-search                          # Search default index
-semantic-search --top-k 10               # Return more results
-semantic-search --index path/to/index.pkl  # Search specific index
+semantic-search                                        # Search default collection
+semantic-search --top-k 10                            # Return more results
+semantic-search --collection my_docs --chroma-db .db  # Search specific collection
 ```
 
 ## Python API
@@ -152,11 +152,15 @@ indexer = DocumentIndexer(
 )
 indexer.index_document(
     "data/Leslie_Cheung_cleaned.txt",
-    ".cache/leslie_cheung_index.pkl"
+    collection_name="wikipedia",
+    chroma_db_path=".chroma"
 )
 
 # Search
-searcher = SemanticSearcher(".cache/leslie_cheung_index.pkl")
+searcher = SemanticSearcher(
+    collection_name="wikipedia",
+    chroma_db_path=".chroma"
+)
 searcher.load()
 results = searcher.search("Who is Leslie Cheung?", top_k=5)
 

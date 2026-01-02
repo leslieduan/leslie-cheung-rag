@@ -22,21 +22,26 @@ class QueryOrchestrator:
 
     def __init__(
         self,
-        index_file: str,
+        collection_name: str = "wikipedia",
+        chroma_db_path: str = ".chroma",
         model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
     ):
         """
         Initialize the orchestrator.
 
         Args:
-            index_file: Path to the index file
+            collection_name: Name of the ChromaDB collection
+            chroma_db_path: Directory path where ChromaDB stores data
             model_name: SentenceTransformer model to use
         """
-        self.index_file = index_file
+        self.collection_name = collection_name
+        self.chroma_db_path = chroma_db_path
         self.model_name = model_name
 
         # Initialize retrieval components
-        self.semantic_searcher = SemanticSearcher(index_file, model_name)
+        self.semantic_searcher = SemanticSearcher(
+            collection_name, chroma_db_path, model_name
+        )
 
         # Future: Add other searchers
         # self.keyword_searcher = KeywordSearcher(...)
@@ -161,9 +166,10 @@ class QueryOrchestrator:
         Returns:
             Dictionary with index metadata
         """
-        if self.semantic_searcher.index_data:
-            return self.semantic_searcher.index_data.get("index_metadata", {})
-        return {}
+        try:
+            return self.semantic_searcher.get_metadata()
+        except RuntimeError:
+            return {}
 
     # Future methods for extended functionality
 

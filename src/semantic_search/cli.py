@@ -19,7 +19,7 @@ def index_main():
     project_root = os.path.dirname(os.path.dirname(script_dir))
 
     default_input = os.path.join(project_root, "data", "Leslie_Cheung_cleaned.txt")
-    default_output = os.path.join(project_root, ".cache", "leslie_cheung_index.pkl")
+    default_chroma_db = os.path.join(project_root, ".chroma")
 
     parser = argparse.ArgumentParser(
         description="Index Wikipedia documents for semantic search"
@@ -31,10 +31,15 @@ def index_main():
         help=f"Path to Wikipedia cleaned text file (default: {default_input})",
     )
     parser.add_argument(
-        "-o",
-        "--output",
-        default=default_output,
-        help=f"Output index file (default: {default_output})",
+        "-c",
+        "--collection",
+        default="wikipedia",
+        help="ChromaDB collection name (default: wikipedia)",
+    )
+    parser.add_argument(
+        "--chroma-db",
+        default=default_chroma_db,
+        help=f"ChromaDB directory path (default: {default_chroma_db})",
     )
     parser.add_argument(
         "-w",
@@ -65,9 +70,6 @@ def index_main():
 
     args = parser.parse_args()
 
-    # Create cache directory if it doesn't exist
-    os.makedirs(os.path.dirname(args.output), exist_ok=True)
-
     # Create indexer and index document
     indexer = DocumentIndexer(
         target_words=args.words,
@@ -77,10 +79,16 @@ def index_main():
     )
 
     try:
-        stats = indexer.index_document(args.input_file, args.output)
+        stats = indexer.index_document(
+            args.input_file,
+            collection_name=args.collection,
+            chroma_db_path=args.chroma_db,
+        )
 
         print("\n💡 Next steps:")
-        print(f"   - Run: semantic-search")
+        print(
+            f"   - Run: semantic-search --collection {args.collection} --chroma-db {args.chroma_db}"
+        )
         print("   - Or use the MCP server for agentic RAG")
 
         return 0
@@ -95,16 +103,21 @@ def search_main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(os.path.dirname(script_dir))
 
-    default_index = os.path.join(project_root, ".cache", "leslie_cheung_index.pkl")
+    default_chroma_db = os.path.join(project_root, ".chroma")
 
     parser = argparse.ArgumentParser(
         description="Semantic search through indexed documents"
     )
     parser.add_argument(
-        "-i",
-        "--index",
-        default=default_index,
-        help=f"Path to index file (default: {default_index})",
+        "-c",
+        "--collection",
+        default="wikipedia",
+        help="ChromaDB collection name (default: wikipedia)",
+    )
+    parser.add_argument(
+        "--chroma-db",
+        default=default_chroma_db,
+        help=f"ChromaDB directory path (default: {default_chroma_db})",
     )
     parser.add_argument(
         "-k",
@@ -118,17 +131,20 @@ def search_main():
 
     # Load searcher
     try:
-        searcher = SemanticSearcher(args.index)
+        searcher = SemanticSearcher(args.collection, args.chroma_db)
         searcher.load()
     except FileNotFoundError as e:
         print(f"\n❌ Error: {e}", file=sys.stderr)
         print(f"\n💡 Run 'semantic-index' first to create an index", file=sys.stderr)
         return 1
 
+    metadata = searcher.get_metadata()
+
     print("\n🔍 Semantic Search")
     print("=" * 60)
-    print(f"Index: {args.index}")
-    print(f"Chunks: {len(searcher.index_data['chunks'])}")
+    print(f"Collection: {args.collection}")
+    print(f"ChromaDB: {args.chroma_db}")
+    print(f"Chunks: {metadata['num_chunks']}")
     print("=" * 60)
     print("\nEnter your query (or 'quit' to exit):\n")
 

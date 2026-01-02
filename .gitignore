@@ -52,3 +52,6 @@ models/
 doc_embeddings.pkl
 alice_index.pkl
 document_index.pkl
+
+# chromadb
+.chroma/

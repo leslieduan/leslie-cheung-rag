@@ -15,7 +15,7 @@
   - `transformers` - Low-level model access
   - `torch` - PyTorch backend
 - **Similarity**: Cosine similarity
-- **Storage**: Currently using pickle (demo), planning vector database for production
+- **Storage**: ChromaDB with HNSW indexing (implemented)
 
 ---
 

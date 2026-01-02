@@ -86,9 +86,9 @@ title = "Your_Article_Title"  # e.g., "Albert_Einstein"
 semantic-index
 ```
 
-Creates `.cache/leslie_cheung_index.pkl` with:
+Creates ChromaDB collection in `.chroma/` with:
 - Structure-based chunks (one per Wikipedia section)
-- 384-dim embeddings
+- 384-dim embeddings (with HNSW indexing)
 - Metadata (section names, word counts)
 
 ### 3. Search
@@ -117,11 +117,11 @@ Cleaned Text (sections with === markers)
       ↓
 Chunks (section-aligned)
       ↓
-[Indexer] ── Embeds chunks, saves to disk
+[Indexer] ── Embeds chunks, saves to ChromaDB
       ↓
-Index File (.pkl)
+ChromaDB Collection (HNSW index)
       ↓
-[Searcher] ── Embeds query, finds similar chunks
+[Searcher] ── Embeds query, finds similar chunks via ChromaDB
       ↓
 Ranked Results
 ```
@@ -241,7 +241,8 @@ semantic-index \
   --max-words 600 \
   --min-words 50 \
   --batch-size 32 \
-  --output .cache/my_index.pkl
+  --collection wikipedia \
+  --chroma-db .chroma
 ```
 
 **Parameters:**
@@ -249,7 +250,8 @@ semantic-index \
 - `--max-words`: Maximum words before forcing a split (default: 600)
 - `--min-words`: Minimum words for a valid chunk (default: 50)
 - `--batch-size, -b`: Embedding batch size (default: 32)
-- `--output, -o`: Output index file
+- `--collection, -c`: ChromaDB collection name (default: wikipedia)
+- `--chroma-db`: ChromaDB directory path (default: .chroma)
 
 #### `semantic-search` - Search Indexed Documents
 
@@ -257,15 +259,16 @@ semantic-index \
 # Interactive mode
 semantic-search
 
-# Search specific index
-semantic-search --index .cache/my_index.pkl
+# Search specific collection
+semantic-search --collection my_docs --chroma-db .db
 
 # Return more results
 semantic-search --top-k 10
 ```
 
 **Parameters:**
-- `--index, -i`: Path to index file (default: `.cache/leslie_cheung_index.pkl`)
+- `--collection, -c`: ChromaDB collection name (default: wikipedia)
+- `--chroma-db`: ChromaDB directory path (default: .chroma)
 - `--top-k, -k`: Number of results to return (default: 5)
 
 ### Python API
@@ -287,7 +290,8 @@ indexer = DocumentIndexer(
 # Index document
 stats = indexer.index_document(
     filepath="data/Leslie_Cheung_cleaned.txt",
-    output_file=".cache/leslie_cheung_index.pkl",
+    collection_name="wikipedia",
+    chroma_db_path=".chroma",
     verbose=True
 )
 
@@ -301,7 +305,10 @@ print(f"Found {stats['num_sections']} Wikipedia sections")
 from semantic_search import SemanticSearcher
 
 # Load searcher
-searcher = SemanticSearcher(".cache/leslie_cheung_index.pkl")
+searcher = SemanticSearcher(
+    collection_name="wikipedia",
+    chroma_db_path=".chroma"
+)
 searcher.load(verbose=True)
 
 # Search
@@ -454,12 +461,13 @@ The project follows a clean organization with core library code in `src/semantic
 3. **Index:**
    ```bash
    semantic-index data/Albert_Einstein_cleaned.txt \
-     --output .cache/einstein_index.pkl
+     --collection einstein \
+     --chroma-db .chroma
    ```
 
 4. **Search:**
    ```bash
-   semantic-search --index .cache/einstein_index.pkl
+   semantic-search --collection einstein --chroma-db .chroma
    ```
 
 ### Tuning Chunking Parameters
@@ -502,7 +510,7 @@ echo "Who is Leslie Cheung?" | semantic-search
 # Test Python API
 python -c "
 from semantic_search import SemanticSearcher
-s = SemanticSearcher('.cache/leslie_cheung_index.pkl')
+s = SemanticSearcher(collection_name='wikipedia', chroma_db_path='.chroma')
 s.load()
 results = s.search('films', top_k=3)
 print(len(results), 'results found')

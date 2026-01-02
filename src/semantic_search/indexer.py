@@ -1,14 +1,14 @@
 """
 Document Indexer
 
-Handles Wikipedia document indexing: reading, chunking, embedding, and persisting.
+Handles Wikipedia document indexing: reading, chunking, embedding, and persisting to ChromaDB.
 """
 
 import os
-import pickle
 from datetime import datetime
 from typing import Dict, Optional
 
+import chromadb
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
@@ -54,14 +54,19 @@ class DocumentIndexer:
             self.model = SentenceTransformer(self.model_name)
 
     def index_document(
-        self, filepath: str, output_file: str, verbose: bool = True
+        self,
+        filepath: str,
+        collection_name: str = "wikipedia",
+        chroma_db_path: str = ".chroma",
+        verbose: bool = True,
     ) -> Dict:
         """
-        Index a Wikipedia document: read, chunk semantically, embed, and save.
+        Index a Wikipedia document: read, chunk semantically, embed, and save to ChromaDB.
 
         Args:
             filepath: Path to Wikipedia cleaned text file to index
-            output_file: Where to save the index
+            collection_name: Name of the ChromaDB collection (default: "wikipedia")
+            chroma_db_path: Directory path where ChromaDB stores data (default: ".chroma")
             verbose: Whether to print progress
 
         Returns:
@@ -132,51 +137,76 @@ class DocumentIndexer:
             print(f"   ✓ Generated {len(embeddings)} embeddings")
             print(f"   ✓ Embedding shape: {embeddings.shape}")
 
-        # Package data
+        # Initialize ChromaDB client
         if verbose:
-            print("\n5. Packaging index...")
+            print(f"\n5. Initializing ChromaDB at {chroma_db_path}...")
 
-        index_data = {
-            "chunks": [
-                {
-                    "chunk_id": chunk.chunk_id,
-                    "content": chunk.content,
-                    "metadata": chunk.metadata,
-                    "embedding": embeddings[i],
-                }
-                for i, chunk in enumerate(chunks)
-            ],
-            "index_metadata": {
-                "source_files": [source_filename],
-                "num_chunks": len(chunks),
+        client = chromadb.PersistentClient(path=chroma_db_path)
+
+        # Delete collection if it exists (to allow re-indexing)
+        try:
+            client.delete_collection(name=collection_name)
+            if verbose:
+                print(f"   ✓ Deleted existing collection '{collection_name}'")
+        except:
+            pass  # Collection doesn't exist yet
+
+        # Create collection with metadata
+        collection = client.create_collection(
+            name=collection_name,
+            metadata={
+                "source_file": source_filename,
                 "model": self.model_name,
                 "created_at": datetime.now().isoformat(),
-                "total_words": word_count,
-                "embedding_dim": embeddings.shape[1],
+                "total_words": str(word_count),
+                "embedding_dim": str(embeddings.shape[1]),
+                "num_chunks": str(len(chunks)),
             },
-        }
+        )
 
-        # Save to disk
         if verbose:
-            print(f"\n6. Saving index to {output_file}...")
+            print(f"   ✓ Created collection '{collection_name}'")
 
-        with open(output_file, "wb") as f:
-            pickle.dump(index_data, f)
-
-        file_size_mb = os.path.getsize(output_file) / (1024 * 1024)
+        # Save to ChromaDB
         if verbose:
-            print(f"   ✓ Saved {file_size_mb:.2f} MB")
+            print(f"\n6. Saving {len(chunks)} chunks to ChromaDB...")
+
+        # Prepare data for ChromaDB
+        ids = [chunk.chunk_id for chunk in chunks]
+        documents = [chunk.content for chunk in chunks]
+        metadatas = [chunk.metadata for chunk in chunks]
+        embeddings_list = embeddings.tolist()
+
+        # Add to collection in batches (ChromaDB recommends < 40k documents per batch)
+        batch_size = 1000
+        for i in range(0, len(chunks), batch_size):
+            end_idx = min(i + batch_size, len(chunks))
+            collection.add(
+                ids=ids[i:end_idx],
+                embeddings=embeddings_list[i:end_idx],
+                documents=documents[i:end_idx],
+                metadatas=metadatas[i:end_idx],
+            )
+            if verbose and len(chunks) > batch_size:
+                print(
+                    f"   ✓ Saved batch {i // batch_size + 1} ({end_idx}/{len(chunks)})"
+                )
+
+        if verbose:
+            print(f"   ✓ All chunks saved to ChromaDB")
             print("\n" + "=" * 60)
             print("✅ Indexing complete!")
             print(f"\n   Document: {source_filename}")
             print(f"   Chunks: {len(chunks)}")
             print(f"   Embeddings: {embeddings.shape}")
-            print(f"   Output: {output_file}")
+            print(f"   ChromaDB: {chroma_db_path}")
+            print(f"   Collection: {collection_name}")
             print("=" * 60)
 
         return {
             "num_chunks": len(chunks),
             "num_sections": len(sections),
             "total_words": word_count,
-            "output_file": output_file,
+            "collection_name": collection_name,
+            "chroma_db_path": chroma_db_path,
         }

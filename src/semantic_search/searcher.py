@@ -1,62 +1,91 @@
 """
 Semantic Searcher
 
-Handles semantic search over indexed document chunks.
+Handles semantic search over indexed document chunks stored in ChromaDB.
 """
 
 import os
-import pickle
 from typing import Dict, List, Tuple
 
-import numpy as np
+import chromadb
 from sentence_transformers import SentenceTransformer
 
 
 class SemanticSearcher:
-    """Performs semantic search on indexed documents."""
+    """Performs semantic search on indexed documents stored in ChromaDB."""
 
     def __init__(
         self,
-        index_file: str,
+        collection_name: str = "wikipedia",
+        chroma_db_path: str = ".chroma",
         model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
     ):
         """
         Initialize the searcher.
 
         Args:
-            index_file: Path to the index file
+            collection_name: Name of the ChromaDB collection (default: "wikipedia")
+            chroma_db_path: Directory path where ChromaDB stores data (default: ".chroma")
             model_name: SentenceTransformer model to use
         """
-        self.index_file = index_file
+        self.collection_name = collection_name
+        self.chroma_db_path = chroma_db_path
         self.model_name = model_name
-        self.index_data = None
+        self.collection = None
+        self.client = None
         self.model = None
 
     def load(self, verbose: bool = True) -> None:
         """
-        Load the index and model.
+        Load the ChromaDB collection and model.
 
         Args:
             verbose: Whether to print loading info
         """
-        # Load index
-        if not os.path.exists(self.index_file):
+        # Check if ChromaDB directory exists
+        if not os.path.exists(self.chroma_db_path):
             raise FileNotFoundError(
-                f"Index file '{self.index_file}' not found. Run indexing first."
+                f"ChromaDB directory '{self.chroma_db_path}' not found. Run indexing first."
             )
 
-        with open(self.index_file, "rb") as f:
-            self.index_data = pickle.load(f)
+        # Load ChromaDB client and collection
+        self.client = chromadb.PersistentClient(path=self.chroma_db_path)
+
+        try:
+            self.collection = self.client.get_collection(name=self.collection_name)
+        except Exception as e:
+            raise ValueError(
+                f"Collection '{self.collection_name}' not found in {self.chroma_db_path}. "
+                f"Run indexing first. Error: {e}"
+            )
 
         if verbose:
-            metadata = self.index_data["index_metadata"]
-            print(f"📚 Loaded index: {metadata['source_files'][0]}")
-            print(f"   Chunks: {metadata['num_chunks']}")
-            print(f"   Model: {metadata['model']}")
+            print(f"📚 Loaded ChromaDB collection: {self.collection_name}")
+            print(f"   Chunks: {self.collection.count()}")
+            print(f"   Model: {self.collection.metadata.get('model', self.model_name)}")
             print()
 
-        # Load model
+        # Load sentence transformer model
         self.model = SentenceTransformer(self.model_name)
+
+    def get_metadata(self) -> Dict:
+        """
+        Get metadata about the collection.
+
+        Returns:
+            Dictionary with collection metadata
+        """
+        if self.collection is None:
+            raise RuntimeError("Searcher not loaded. Call load() first.")
+
+        return {
+            "source_files": [self.collection.metadata.get("source_file", "unknown")],
+            "num_chunks": self.collection.count(),
+            "model": self.collection.metadata.get("model", self.model_name),
+            "created_at": self.collection.metadata.get("created_at", "unknown"),
+            "total_words": int(self.collection.metadata.get("total_words", 0)),
+            "embedding_dim": int(self.collection.metadata.get("embedding_dim", 384)),
+        }
 
     def search(self, query: str, top_k: int = 5) -> List[Tuple[Dict, float]]:
         """
@@ -69,7 +98,7 @@ class SemanticSearcher:
         Returns:
             List of (chunk, score) tuples
         """
-        if self.index_data is None or self.model is None:
+        if self.collection is None or self.model is None:
             raise RuntimeError("Searcher not loaded. Call load() first.")
 
         # Embed query
@@ -77,22 +106,27 @@ class SemanticSearcher:
             query, convert_to_numpy=True, normalize_embeddings=True
         )
 
-        # Get all chunk embeddings
-        chunk_embeddings = np.array(
-            [chunk["embedding"] for chunk in self.index_data["chunks"]]
+        # Query ChromaDB
+        chroma_results = self.collection.query(
+            query_embeddings=[query_embedding.tolist()], n_results=top_k
         )
 
-        # Compute similarity scores
-        scores = chunk_embeddings @ query_embedding
+        # Convert ChromaDB results to expected format: List[Tuple[Dict, float]]
+        # ChromaDB returns: {'ids': [[...]], 'distances': [[...]], 'metadatas': [[...]], 'documents': [[...]]}
+        results = []
 
-        # Get top-k indices
-        top_k = min(top_k, len(scores))
-        top_indices = np.argsort(scores)[::-1][:top_k]
+        # ChromaDB uses cosine distance by default, convert to similarity score
+        # cosine_similarity = 1 - cosine_distance
+        for i in range(len(chroma_results["ids"][0])):
+            chunk = {
+                "content": chroma_results["documents"][0][i],
+                "metadata": chroma_results["metadatas"][0][i],
+            }
+            # Convert distance to similarity score
+            distance = chroma_results["distances"][0][i]
+            similarity_score = 1 - distance
 
-        # Return chunks with scores
-        results = [
-            (self.index_data["chunks"][i], float(scores[i])) for i in top_indices
-        ]
+            results.append((chunk, float(similarity_score)))
 
         return results
 

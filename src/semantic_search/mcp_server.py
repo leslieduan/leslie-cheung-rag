@@ -48,9 +48,8 @@ if __name__ == "__main__":
 from semantic_search.orchestrator import QueryOrchestrator
 
 # Configuration
-INDEX_FILE = os.path.join(
-    os.path.dirname(__file__), "..", "..", ".cache", "leslie_cheung_index.pkl"
-)
+COLLECTION_NAME = "wikipedia"
+CHROMA_DB_PATH = os.path.join(os.path.dirname(__file__), "..", "..", ".chroma")
 
 # Global state
 orchestrator = None
@@ -141,7 +140,7 @@ async def main():
 
     # Load search index on startup using QueryOrchestrator
     print("Loading semantic search index...")
-    orchestrator = QueryOrchestrator(INDEX_FILE)
+    orchestrator = QueryOrchestrator(COLLECTION_NAME, CHROMA_DB_PATH)
     orchestrator.load(verbose=False)
 
     # Get metadata from orchestrator
