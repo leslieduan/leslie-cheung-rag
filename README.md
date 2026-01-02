@@ -90,9 +90,15 @@ Uses Wikipedia's natural organization instead of fixed-size or ML-based chunking
 
 ## Documentation
 
+This README provides a quick start guide and overview. For comprehensive documentation:
+
+- **[Full Documentation](docs/README.md)** - Complete guide with detailed API reference, architecture, and advanced usage
 - [Installation Guide](docs/INSTALLATION.md) - Detailed installation with uv
 - [Claude Desktop Setup](docs/CLAUDE_DESKTOP_SETUP.md) - Integrate with Claude Desktop via MCP
-- [Full Documentation](docs/README.md) - Complete guide
+
+**Why two README files?**
+- **Main README.md** (this file) - Quick start, overview, and common usage patterns
+- **docs/README.md** - Full documentation with API reference, architecture details, and advanced topics
 
 ## Project Structure
 
@@ -142,6 +148,30 @@ semantic-search                                        # Search default collecti
 semantic-search --top-k 10                            # Return more results
 semantic-search --collection my_docs --chroma-db .db  # Search specific collection
 ```
+
+## Alternative Usage Methods
+
+### Direct Module Execution
+
+You can run the CLI module directly without using the installed commands:
+
+```bash
+# Index
+python -m semantic_search.cli
+
+# Search
+python -m semantic_search.cli search
+```
+
+### MCP Server Direct Execution
+
+Run as an MCP server for Claude Desktop integration:
+
+```bash
+python -m semantic_search.mcp_server
+```
+
+See [CLAUDE_DESKTOP_SETUP.md](docs/CLAUDE_DESKTOP_SETUP.md) for MCP server configuration details.
 
 ## Python API
 
