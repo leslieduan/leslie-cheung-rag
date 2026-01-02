@@ -21,6 +21,8 @@ class QueryOrchestrator:
     interface (MCP server, CLI, REST API, etc.).
     """
 
+    # TODOS: Low priority! currently, only can query one collection at a time. Future versions could support multi-collection queries with ranking across collections. But this is a very rare use case though.
+    # For most cases, it is always better to put different data sources into one single collection and distinguish them with metadata fields.
     def __init__(
         self,
         collection_name: str = "wikipedia",

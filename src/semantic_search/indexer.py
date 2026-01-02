@@ -180,7 +180,7 @@ class DocumentIndexer:
             if verbose:
                 print(f"   ⚠ Warning: Could not clean up orphaned segments: {e}")
             pass
-
+        # TODOS: High priority! currently, the collection only incude one document's chunks. Future versions should support multi-document into one collection with specified metadata.
         # Create collection with metadata
         collection = client.create_collection(
             name=collection_name,

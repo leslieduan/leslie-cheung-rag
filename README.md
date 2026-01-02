@@ -97,6 +97,7 @@ This README provides a quick start guide and overview. For comprehensive documen
 - [Claude Desktop Setup](docs/CLAUDE_DESKTOP_SETUP.md) - Integrate with Claude Desktop via MCP
 
 **Why two README files?**
+
 - **Main README.md** (this file) - Quick start, overview, and common usage patterns
 - **docs/README.md** - Full documentation with API reference, architecture details, and advanced topics
 
@@ -135,6 +136,7 @@ semantic-index --words 400 --max-words 600  # Custom parameters
 ```
 
 **Options:**
+
 - `--words, -w` - Target words per chunk (default: 400)
 - `--max-words` - Maximum words before forcing split (default: 600)
 - `--min-words` - Minimum words for valid chunk (default: 50)
@@ -148,30 +150,6 @@ semantic-search                                        # Search default collecti
 semantic-search --top-k 10                            # Return more results
 semantic-search --collection my_docs --chroma-db .db  # Search specific collection
 ```
-
-## Alternative Usage Methods
-
-### Direct Module Execution
-
-You can run the CLI module directly without using the installed commands:
-
-```bash
-# Index
-python -m semantic_search.cli
-
-# Search
-python -m semantic_search.cli search
-```
-
-### MCP Server Direct Execution
-
-Run as an MCP server for Claude Desktop integration:
-
-```bash
-python -m semantic_search.mcp_server
-```
-
-See [CLAUDE_DESKTOP_SETUP.md](docs/CLAUDE_DESKTOP_SETUP.md) for MCP server configuration details.
 
 ## Python API
 
