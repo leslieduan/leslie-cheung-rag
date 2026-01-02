@@ -95,8 +95,9 @@ def semantic_search(params: SearchParams) -> List[Tuple[str, float]]:
 
 def main():
     """Main function to demonstrate semantic search."""
-    # By default, PyTorch and SentenceTransformers run on CPU
-    # For GPU on Apple Silicon, use device='mps'
+    # By default, PyTorch and SentenceTransformers run on GPU if available
+    # For GPU on Apple Silicon, it use device='mps'. For nvidia GPU, it uses device='cuda'.
+    # To force CPU usage, set device='cpu' when loading the model
     model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
 
     # Load embeddings if they exist, otherwise create and save them
