@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from typing import List, Tuple
 
 import numpy as np
+
+# sentence-transformers library is used for embedding generation, good for local CPU/GPU embedding tasks, like semantic search, RAG, clustering, classification, etc.
+# It adds smart features on top of regular transformer models including pooling (turns variable-length text into a fixed-size vector) and normalization.
+# There are over 15,000 pre-trained models on Hugging Face that work directly with sentence-transformers.
 from sentence_transformers import SentenceTransformer
 
 # NOTICE!!!! SentenceTransformer is only responsible for embedding, query embedding and document embedding. The similarity search is not done by SentenceTransformer.

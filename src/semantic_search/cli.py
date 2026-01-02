@@ -68,17 +68,11 @@ def index_main():
         default=32,
         help="Batch size for encoding (default: 32)",
     )
-    parser.add_argument(
-        "-m",
-        "--model",
-        default="sentence-transformers/all-MiniLM-L6-v2",
-        help="Embedding model to use (default: sentence-transformers/all-MiniLM-L6-v2)",
-    )
 
     args = parser.parse_args()
 
-    # Create embedding provider
-    embedding_provider = SentenceTransformerProvider(model_name=args.model)
+    # Create default embedding provider
+    embedding_provider = SentenceTransformerProvider()
 
     # Create indexer with embedding provider
     indexer = DocumentIndexer(
@@ -137,24 +131,14 @@ def search_main():
         default=5,
         help="Number of results to return (default: 5)",
     )
-    parser.add_argument(
-        "-m",
-        "--model",
-        default="sentence-transformers/all-MiniLM-L6-v2",
-        help="Embedding model to use (default: sentence-transformers/all-MiniLM-L6-v2)",
-    )
 
     args = parser.parse_args()
 
-    # Create embedding provider
-    embedding_provider = SentenceTransformerProvider(model_name=args.model)
-
-    # Load orchestrator
+    # Load orchestrator with default provider
     try:
         orchestrator = QueryOrchestrator(
             collection_name=args.collection,
             chroma_db_path=args.chroma_db,
-            embedding_provider=embedding_provider,
         )
         orchestrator.load()
     except FileNotFoundError as e:

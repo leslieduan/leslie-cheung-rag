@@ -7,11 +7,9 @@ documents using natural language queries.
 
 from .chunker import Chunk, DocumentChunker
 from .embeddings import (
-    CohereEmbeddingProvider,
     EmbeddingProvider,
     OpenAIEmbeddingProvider,
     SentenceTransformerProvider,
-    create_embedding_provider,
 )
 from .indexer import DocumentIndexer
 from .orchestrator import QueryOrchestrator
@@ -28,6 +26,4 @@ __all__ = [
     "EmbeddingProvider",
     "SentenceTransformerProvider",
     "OpenAIEmbeddingProvider",
-    "CohereEmbeddingProvider",
-    "create_embedding_provider",
 ]

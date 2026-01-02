@@ -1,5 +1,5 @@
 """
-Embedding Providers
+Embedding Providers: expected to be embedding model implementations, instead of generative LLMs models.
 
 Abstracts embedding model implementations to allow swapping between:
 - SentenceTransformers (local)
@@ -147,64 +147,6 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         return self.model_name
 
 
-class CohereEmbeddingProvider(EmbeddingProvider):
-    """Embedding provider using Cohere API."""
-
-    def __init__(
-        self,
-        model_name: str = "embed-english-v3.0",
-        api_key: str = None,
-        input_type: str = "search_document",
-    ):
-        """
-        Initialize Cohere embedding provider.
-
-        Args:
-            model_name: Cohere model name
-                - embed-english-v3.0: 1024 dims
-                - embed-multilingual-v3.0: 1024 dims
-            api_key: Cohere API key (or set COHERE_API_KEY env var)
-            input_type: "search_document" for indexing, "search_query" for queries
-
-        Note: Requires 'cohere' package: pip install cohere
-        """
-        try:
-            import cohere
-        except ImportError:
-            raise ImportError(
-                "Cohere provider requires 'cohere' package. "
-                "Install with: pip install cohere"
-            )
-
-        self.model_name = model_name
-        self.input_type = input_type
-        self.client = cohere.Client(api_key=api_key)
-        self._dimension = 1024  # Cohere v3 models are 1024 dims
-
-    def embed(self, texts: List[str], normalize: bool = True) -> np.ndarray:
-        """Embed texts using Cohere API."""
-        response = self.client.embed(
-            texts=texts, model=self.model_name, input_type=self.input_type
-        )
-
-        embeddings = np.array(response.embeddings, dtype=np.float32)
-
-        # Normalize if requested
-        if normalize:
-            norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
-            embeddings = embeddings / norms
-
-        return embeddings
-
-    def get_dimension(self) -> int:
-        """Return embedding dimension."""
-        return self._dimension
-
-    def get_model_name(self) -> str:
-        """Return model name."""
-        return self.model_name
-
-
 # Factory function for easy provider creation
 def create_embedding_provider(
     provider_type: str = "sentencetransformer", **kwargs
@@ -243,7 +185,6 @@ def create_embedding_provider(
     providers = {
         "sentencetransformer": SentenceTransformerProvider,
         "openai": OpenAIEmbeddingProvider,
-        "cohere": CohereEmbeddingProvider,
     }
 
     provider_type = provider_type.lower()
