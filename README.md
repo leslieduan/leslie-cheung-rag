@@ -1,11 +1,13 @@
 # Wikipedia Semantic Search
 
-A semantic search engine for Wikipedia articles using sentence transformers. Search through Wikipedia content using natural language queries with structure-based chunking that respects Wikipedia's natural organization.
+A semantic search engine for Wikipedia articles with pluggable embedding providers. Search through Wikipedia content using natural language queries with structure-based chunking that respects Wikipedia's natural organization.
 
 ## Features
 
 - 🧠 **Structure-Based Chunking** - Uses Wikipedia sections and paragraphs as natural boundaries
 - 🔍 **Natural Language Search** - Query Wikipedia content conversationally
+- 🎯 **Pluggable Embedding Models** - Swap between SentenceTransformers, OpenAI, or custom providers
+- 📐 **Multiple Dimensions** - Support from 384-dim (fast) to 3072-dim (best quality)
 - 🚀 **Fast Installation** - Uses uv for 10-100x faster package installation
 - 🤖 **MCP Server** - Integrates with Claude Desktop for agentic RAG
 - 📊 **Wikipedia Processing** - Fetches and cleans Wikipedia articles automatically
@@ -98,9 +100,11 @@ Uses Wikipedia's natural organization instead of fixed-size or ML-based chunking
 .
 ├── src/semantic_search/      # Core library
 │   ├── __init__.py
-│   ├── chunker.py           # Semantic chunking logic
+│   ├── embeddings.py        # Embedding providers (SentenceTransformer, OpenAI)
+│   ├── chunker.py           # Structure-based chunking logic
 │   ├── indexer.py           # Document indexing
 │   ├── searcher.py          # Semantic search
+│   ├── orchestrator.py      # Query orchestration layer
 │   ├── mcp_server.py        # MCP server for Claude Desktop
 │   └── cli.py               # CLI commands
 ├── scripts/                  # Utility scripts
@@ -108,7 +112,7 @@ Uses Wikipedia's natural organization instead of fixed-size or ML-based chunking
 │   ├── index.py             # Legacy indexing script
 │   └── search_cli.py        # Legacy search script
 ├── data/                     # Wikipedia cleaned text
-├── .cache/                   # Generated indexes (gitignored)
+├── .chroma/                  # ChromaDB vector store (gitignored)
 └── docs/                     # Documentation
 ```
 
@@ -141,14 +145,54 @@ semantic-search --collection my_docs --chroma-db .db  # Search specific collecti
 
 ## Python API
 
-```python
-from semantic_search import DocumentIndexer, SemanticSearcher
+### Basic Usage (Default Model)
 
-# Index a Wikipedia article
+```python
+from semantic_search import QueryOrchestrator
+
+# Create orchestrator (uses default all-MiniLM-L6-v2 model)
+orchestrator = QueryOrchestrator(
+    collection_name="wikipedia",
+    chroma_db_path=".chroma"
+)
+orchestrator.load()
+
+# Search
+result = orchestrator.query("Who is Leslie Cheung?", top_k=5)
+
+# Display results
+print(orchestrator.format_results(result["query"], result["results"]))
+```
+
+### Using Different Embedding Models
+
+```python
+from semantic_search import (
+    DocumentIndexer,
+    QueryOrchestrator,
+    SentenceTransformerProvider,
+    SentenceTransformerModels,
+    OpenAIEmbeddingProvider,
+)
+
+# Option 1: Use BGE-large for best quality (1024 dimensions)
+provider = SentenceTransformerProvider(
+    model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5
+)
+
+# Option 2: Use OpenAI embeddings (1536 or 3072 dimensions)
+# provider = OpenAIEmbeddingProvider(
+#     model_name="text-embedding-3-small",
+#     api_key="sk-..."
+# )
+
+# Index with chosen provider
 indexer = DocumentIndexer(
+    embedding_provider=provider,
     target_words=400,
     max_words=600,
-    min_words=50
+    min_words=50,
+    batch_size=16  # Smaller batch for larger models
 )
 indexer.index_document(
     "data/Leslie_Cheung_cleaned.txt",
@@ -156,20 +200,37 @@ indexer.index_document(
     chroma_db_path=".chroma"
 )
 
-# Search
-searcher = SemanticSearcher(
+# Search with same provider
+orchestrator = QueryOrchestrator(
     collection_name="wikipedia",
-    chroma_db_path=".chroma"
+    chroma_db_path=".chroma",
+    embedding_provider=provider
 )
-searcher.load()
-results = searcher.search("Who is Leslie Cheung?", top_k=5)
+orchestrator.load()
+results = orchestrator.query("Who is Leslie Cheung?", top_k=5)
+```
 
-# Display results
-for chunk_data, score in results:
-    print(f"Score: {score:.3f}")
-    print(f"Section: {chunk_data['metadata']['chapter']}")
-    print(chunk_data['content'][:200])
-    print()
+### Available Models
+
+```python
+from semantic_search import SentenceTransformerModels
+
+# Fast models (384 dims)
+SentenceTransformerModels.ALL_MINILM_L6_V2      # Fastest, default
+SentenceTransformerModels.BGE_SMALL_EN_V1_5     # SOTA quality
+
+# Balanced models (768 dims)
+SentenceTransformerModels.ALL_MPNET_BASE_V2     # Good quality
+SentenceTransformerModels.BGE_BASE_EN_V1_5      # Better quality
+
+# Best quality (1024 dims)
+SentenceTransformerModels.BGE_LARGE_EN_V1_5     # Best accuracy
+
+# Get model info
+info = SentenceTransformerModels.get_info(
+    SentenceTransformerModels.BGE_LARGE_EN_V1_5
+)
+print(f"Dimensions: {info['dims']}, Quality: {info['quality']}")
 ```
 
 ## MCP Server (Claude Desktop Integration)
@@ -200,11 +261,16 @@ See [CLAUDE_DESKTOP_SETUP.md](docs/CLAUDE_DESKTOP_SETUP.md) for details.
 ## Requirements
 
 - Python 3.9+
-- sentence-transformers (embeddings)
-- numpy (vector operations)
-- mcp (optional, for Claude Desktop integration)
-- mwparserfromhell (Wikipedia parsing)
-- requests (Wikipedia fetching)
+- **Core Dependencies:**
+  - numpy (vector operations)
+  - chromadb (vector database with HNSW indexing)
+  - sentence-transformers (local embedding models)
+- **Optional Dependencies:**
+  - mcp (for Claude Desktop integration)
+  - openai (for OpenAI embedding provider)
+- **Wikipedia Processing:**
+  - mwparserfromhell (Wikipedia parsing)
+  - requests (Wikipedia fetching)
 
 See `pyproject.toml` for full dependency list.
 

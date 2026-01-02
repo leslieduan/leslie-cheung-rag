@@ -17,6 +17,79 @@ from typing import List
 import numpy as np
 
 
+# SentenceTransformer Model Constants
+class SentenceTransformerModels:
+    """Common SentenceTransformer models with their characteristics."""
+
+    # Fast, lightweight models (good for development/testing)
+    ALL_MINILM_L6_V2 = "sentence-transformers/all-MiniLM-L6-v2"  # 384 dims, fastest
+    ALL_MINILM_L12_V2 = "sentence-transformers/all-MiniLM-L12-v2"  # 384 dims, faster
+
+    # Balanced performance models
+    ALL_MPNET_BASE_V2 = (
+        "sentence-transformers/all-mpnet-base-v2"  # 768 dims, good quality
+    )
+
+    # High-quality models (best for production)
+    BGE_SMALL_EN_V1_5 = "BAAI/bge-small-en-v1.5"  # 384 dims, SOTA performance
+    BGE_BASE_EN_V1_5 = "BAAI/bge-base-en-v1.5"  # 768 dims, better quality
+    BGE_LARGE_EN_V1_5 = "BAAI/bge-large-en-v1.5"  # 1024 dims, best quality
+
+    # Multilingual models
+    PARAPHRASE_MULTILINGUAL_MPNET_BASE_V2 = (
+        "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"  # 768 dims
+    )
+
+    @classmethod
+    def get_info(cls, model_name: str) -> dict:
+        """Get information about a model."""
+        model_info = {
+            cls.ALL_MINILM_L6_V2: {
+                "dims": 384,
+                "speed": "fastest",
+                "quality": "good",
+                "use_case": "development, testing",
+            },
+            cls.ALL_MINILM_L12_V2: {
+                "dims": 384,
+                "speed": "fast",
+                "quality": "good",
+                "use_case": "general purpose",
+            },
+            cls.ALL_MPNET_BASE_V2: {
+                "dims": 768,
+                "speed": "medium",
+                "quality": "very good",
+                "use_case": "general purpose",
+            },
+            cls.BGE_SMALL_EN_V1_5: {
+                "dims": 384,
+                "speed": "fast",
+                "quality": "excellent",
+                "use_case": "production (small)",
+            },
+            cls.BGE_BASE_EN_V1_5: {
+                "dims": 768,
+                "speed": "medium",
+                "quality": "excellent",
+                "use_case": "production (medium)",
+            },
+            cls.BGE_LARGE_EN_V1_5: {
+                "dims": 1024,
+                "speed": "slower",
+                "quality": "best",
+                "use_case": "production (large)",
+            },
+            cls.PARAPHRASE_MULTILINGUAL_MPNET_BASE_V2: {
+                "dims": 768,
+                "speed": "medium",
+                "quality": "good",
+                "use_case": "multilingual",
+            },
+        }
+        return model_info.get(model_name, {"dims": "unknown", "info": "custom model"})
+
+
 class EmbeddingProvider(ABC):
     """Abstract base class for embedding providers."""
 
@@ -49,7 +122,7 @@ class EmbeddingProvider(ABC):
 class SentenceTransformerProvider(EmbeddingProvider):
     """Embedding provider using SentenceTransformers (local models)."""
 
-    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2"):
+    def __init__(self, model_name: str = SentenceTransformerModels.BGE_LARGE_EN_V1_5):
         """
         Initialize SentenceTransformer provider.
 

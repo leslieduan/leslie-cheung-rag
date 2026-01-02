@@ -9,6 +9,7 @@ from .chunker import Chunk, DocumentChunker
 from .embeddings import (
     EmbeddingProvider,
     OpenAIEmbeddingProvider,
+    SentenceTransformerModels,
     SentenceTransformerProvider,
 )
 from .indexer import DocumentIndexer
@@ -25,5 +26,6 @@ __all__ = [
     # Embedding providers
     "EmbeddingProvider",
     "SentenceTransformerProvider",
+    "SentenceTransformerModels",
     "OpenAIEmbeddingProvider",
 ]

@@ -29,9 +29,11 @@ Unlike traditional fixed-size chunking, our system uses Wikipedia's natural stru
 ### 🔍 Semantic Search
 
 - **Natural Language Queries**: Search using conversational questions
+- **Pluggable Embedding Models**: Swap between SentenceTransformers, OpenAI, or custom providers
+- **Multiple Dimensions**: Support from 384-dim (fast) to 3072-dim (best quality)
 - **Cosine Similarity**: Finds semantically similar content, not just keyword matches
 - **Ranked Results**: Returns top-k results sorted by relevance score
-- **Fast**: Uses normalized embeddings for efficient dot product search
+- **Fast**: Uses ChromaDB with HNSW indexing for efficient similarity search
 
 ### 📊 Wikipedia Processing
 
@@ -117,11 +119,17 @@ Cleaned Text (sections with === markers)
       ↓
 Chunks (section-aligned)
       ↓
-[Indexer] ── Embeds chunks, saves to ChromaDB
+[Embedding Provider] ── SentenceTransformer, OpenAI, or custom
+      ↓
+Embeddings (384-3072 dims, normalized)
+      ↓
+[Indexer] ── Saves chunks + embeddings to ChromaDB
       ↓
 ChromaDB Collection (HNSW index)
       ↓
-[Searcher] ── Embeds query, finds similar chunks via ChromaDB
+[Query Orchestrator] ── Coordinates search strategies
+      ↓
+[Semantic Searcher] ── Embeds query via provider, searches ChromaDB
       ↓
 Ranked Results
 ```
@@ -275,12 +283,17 @@ semantic-search --top-k 10
 
 #### Indexing
 
+**Basic Usage (Default Model)**:
+
 ```python
-from semantic_search import DocumentIndexer
+from semantic_search import DocumentIndexer, SentenceTransformerProvider
+
+# Create default provider (all-MiniLM-L6-v2, 384 dims)
+provider = SentenceTransformerProvider()
 
 # Create indexer
 indexer = DocumentIndexer(
-    model_name="sentence-transformers/all-MiniLM-L6-v2",
+    embedding_provider=provider,
     target_words=400,
     max_words=600,
     min_words=50,
@@ -299,30 +312,96 @@ print(f"Created {stats['num_chunks']} chunks")
 print(f"Found {stats['num_sections']} Wikipedia sections")
 ```
 
-#### Searching
+**Using Different Models**:
 
 ```python
-from semantic_search import SemanticSearcher
+from semantic_search import (
+    DocumentIndexer,
+    SentenceTransformerProvider,
+    SentenceTransformerModels,
+    OpenAIEmbeddingProvider,
+)
 
-# Load searcher
-searcher = SemanticSearcher(
+# Option 1: BGE-large for best quality (1024 dims)
+provider = SentenceTransformerProvider(
+    model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5
+)
+
+# Option 2: OpenAI embeddings (1536 or 3072 dims)
+# provider = OpenAIEmbeddingProvider(
+#     model_name="text-embedding-3-small",
+#     api_key="sk-..."
+# )
+
+# Create indexer with chosen provider
+indexer = DocumentIndexer(
+    embedding_provider=provider,
+    target_words=400,
+    max_words=600,
+    min_words=50,
+    batch_size=16  # Smaller batch for larger models
+)
+
+stats = indexer.index_document(
+    filepath="data/Leslie_Cheung_cleaned.txt",
     collection_name="wikipedia",
     chroma_db_path=".chroma"
 )
-searcher.load(verbose=True)
+```
+
+#### Searching
+
+**Basic Usage (Default Model)**:
+
+```python
+from semantic_search import QueryOrchestrator
+
+# Create orchestrator (uses default all-MiniLM-L6-v2 model)
+orchestrator = QueryOrchestrator(
+    collection_name="wikipedia",
+    chroma_db_path=".chroma"
+)
+orchestrator.load(verbose=True)
 
 # Search
-results = searcher.search("Who is Leslie Cheung?", top_k=5)
+result = orchestrator.query("Who is Leslie Cheung?", top_k=5)
 
 # Display results
-print(searcher.format_results("Who is Leslie Cheung?", results))
+print(orchestrator.format_results(result["query"], result["results"]))
 
 # Or process manually
-for chunk_data, score in results:
+for chunk_data, score in result["results"]:
     print(f"Score: {score:.3f}")
     print(f"Section: {chunk_data['metadata']['chapter']}")
     print(f"Content: {chunk_data['content'][:200]}...")
     print()
+```
+
+**Using Same Provider as Indexing**:
+
+```python
+from semantic_search import (
+    QueryOrchestrator,
+    SentenceTransformerProvider,
+    SentenceTransformerModels,
+)
+
+# IMPORTANT: Use same provider as indexing!
+provider = SentenceTransformerProvider(
+    model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5
+)
+
+# Create orchestrator with same provider
+orchestrator = QueryOrchestrator(
+    collection_name="wikipedia",
+    chroma_db_path=".chroma",
+    embedding_provider=provider
+)
+orchestrator.load()
+
+# Search
+result = orchestrator.query("Who is Leslie Cheung?", top_k=5)
+print(orchestrator.format_results(result["query"], result["results"]))
 ```
 
 #### Custom Chunking
@@ -352,6 +431,86 @@ for chunk in chunks:
 
 ## API Reference
 
+### EmbeddingProvider (Abstract Base Class)
+
+**Purpose**: Abstract interface for embedding model implementations.
+
+**Methods:**
+- `embed(texts: List[str], normalize: bool = True) -> np.ndarray`
+- `get_dimension() -> int`
+- `get_model_name() -> str`
+
+### SentenceTransformerProvider
+
+**Purpose**: Embedding provider using local SentenceTransformer models.
+
+**Constructor:**
+```python
+SentenceTransformerProvider(
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
+)
+```
+
+**Example:**
+```python
+from semantic_search import SentenceTransformerProvider, SentenceTransformerModels
+
+# Use default model (384 dims)
+provider = SentenceTransformerProvider()
+
+# Use BGE-large (1024 dims)
+provider = SentenceTransformerProvider(
+    model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5
+)
+```
+
+### OpenAIEmbeddingProvider
+
+**Purpose**: Embedding provider using OpenAI API.
+
+**Constructor:**
+```python
+OpenAIEmbeddingProvider(
+    model_name: str = "text-embedding-3-small",
+    api_key: str = None,
+    batch_size: int = 100
+)
+```
+
+**Example:**
+```python
+from semantic_search import OpenAIEmbeddingProvider
+
+provider = OpenAIEmbeddingProvider(
+    model_name="text-embedding-3-small",  # 1536 dims
+    api_key="sk-..."
+)
+```
+
+### SentenceTransformerModels
+
+**Purpose**: Constants for commonly used SentenceTransformer models.
+
+**Models:**
+```python
+# Fast models (384 dims)
+SentenceTransformerModels.ALL_MINILM_L6_V2      # Fastest, default
+SentenceTransformerModels.BGE_SMALL_EN_V1_5     # SOTA quality
+
+# Balanced models (768 dims)
+SentenceTransformerModels.ALL_MPNET_BASE_V2     # Good quality
+SentenceTransformerModels.BGE_BASE_EN_V1_5      # Better quality
+
+# Best quality (1024 dims)
+SentenceTransformerModels.BGE_LARGE_EN_V1_5     # Best accuracy
+
+# Multilingual (768 dims)
+SentenceTransformerModels.PARAPHRASE_MULTILINGUAL_MPNET_BASE_V2
+```
+
+**Methods:**
+- `get_info(model_name: str) -> dict` - Returns model metadata (dims, speed, quality, use_case)
+
 ### DocumentChunker
 
 **Purpose**: Chunks Wikipedia documents using section structure and paragraph boundaries.
@@ -375,7 +534,7 @@ DocumentChunker(
 **Constructor:**
 ```python
 DocumentIndexer(
-    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+    embedding_provider: EmbeddingProvider,
     target_words: int = 400,
     max_words: int = 600,
     min_words: int = 50,
@@ -384,23 +543,41 @@ DocumentIndexer(
 ```
 
 **Methods:**
-- `index_document(filepath, output_file, verbose=True) -> Dict`
-- `load_model()` - Loads the sentence transformer model
+- `index_document(filepath, collection_name, chroma_db_path, verbose=True) -> Dict`
 
-### SemanticSearcher
+### QueryOrchestrator
 
-**Purpose**: Searches indexed documents using semantic similarity.
+**Purpose**: Orchestrates RAG queries by coordinating retrieval strategies.
 
 **Constructor:**
 ```python
-SemanticSearcher(
-    index_file: str,
-    model_name: str = "sentence-transformers/all-MiniLM-L6-v2"
+QueryOrchestrator(
+    collection_name: str = "wikipedia",
+    chroma_db_path: str = ".chroma",
+    embedding_provider: Optional[EmbeddingProvider] = None
 )
 ```
 
 **Methods:**
-- `load(verbose=True)` - Loads index and model
+- `load(verbose=True)` - Loads searchers and models
+- `query(user_query, top_k=5, filters=None, strategy="semantic") -> Dict`
+- `format_results(query, results, max_content_length=None) -> str`
+
+### SemanticSearcher
+
+**Purpose**: Searches indexed documents using semantic similarity via ChromaDB.
+
+**Constructor:**
+```python
+SemanticSearcher(
+    collection_name: str,
+    chroma_db_path: str,
+    embedding_provider: EmbeddingProvider
+)
+```
+
+**Methods:**
+- `load(verbose=True)` - Loads ChromaDB collection
 - `search(query, top_k=5) -> List[Tuple[Dict, float]]`
 - `format_results(query, results, max_content_length=None) -> str`
 
@@ -509,11 +686,20 @@ echo "Who is Leslie Cheung?" | semantic-search
 
 # Test Python API
 python -c "
-from semantic_search import SemanticSearcher
-s = SemanticSearcher(collection_name='wikipedia', chroma_db_path='.chroma')
-s.load()
-results = s.search('films', top_k=3)
-print(len(results), 'results found')
+from semantic_search import QueryOrchestrator
+orchestrator = QueryOrchestrator(collection_name='wikipedia', chroma_db_path='.chroma')
+orchestrator.load()
+result = orchestrator.query('films', top_k=3)
+print(len(result['results']), 'results found')
+"
+
+# Test different embedding models
+python -c "
+from semantic_search import SentenceTransformerModels
+info = SentenceTransformerModels.get_info(
+    SentenceTransformerModels.BGE_LARGE_EN_V1_5
+)
+print(f'BGE-Large: {info}')
 "
 ```
 

@@ -42,9 +42,7 @@ class QueryOrchestrator:
 
         # Default to SentenceTransformer for backward compatibility
         if embedding_provider is None:
-            embedding_provider = SentenceTransformerProvider(
-                model_name="sentence-transformers/all-MiniLM-L6-v2"
-            )
+            embedding_provider = SentenceTransformerProvider()
 
         self.embedding_provider = embedding_provider
 
