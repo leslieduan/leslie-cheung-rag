@@ -1,16 +1,17 @@
-# Wikipedia Semantic Search
+# Leslie Cheung RAG System
 
-A semantic search engine for Wikipedia articles with pluggable embedding providers. Search through Wikipedia content using natural language queries with structure-based chunking that respects Wikipedia's natural organization.
+A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikipedia + biography PDFs). Features structure-based markdown chunking with overlap, pluggable embedding providers, and MCP server integration for agentic workflows.
 
 ## Features
 
-- 🧠 **Structure-Based Chunking** - Uses Wikipedia sections and paragraphs as natural boundaries
-- 🔍 **Natural Language Search** - Query Wikipedia content conversationally
+- 🧠 **Structure-Based Chunking** - Uses markdown heading hierarchy as natural boundaries with 50-word overlap
+- 📚 **Multi-Source RAG** - Combines Wikipedia articles and PDF books in a single searchable collection
+- 🔍 **Natural Language Search** - Query content conversationally with semantic similarity
 - 🎯 **Pluggable Embedding Models** - Swap between SentenceTransformers, OpenAI, or custom providers
 - 📐 **Multiple Dimensions** - Support from 384-dim (fast) to 3072-dim (best quality)
 - 🚀 **Fast Installation** - Uses uv for 10-100x faster package installation
 - 🤖 **MCP Server** - Integrates with Claude Desktop for agentic RAG
-- 📊 **Wikipedia Processing** - Fetches and cleans Wikipedia articles automatically
+- 🔧 **Single Source of Truth** - All defaults in constants.py for easy configuration
 
 ## Installation
 
@@ -42,22 +43,29 @@ See [INSTALLATION.md](docs/INSTALLATION.md) for detailed installation options.
 
 ## Quick Start
 
-### 1. Fetch Wikipedia Article
+### 1. Process Source Documents
 
 ```bash
-# Fetches and cleans Leslie Cheung Wikipedia page
+# Process Wikipedia article to markdown
 python scripts/wiki_text_process.py
-# Creates: data/Leslie_Cheung_cleaned.txt
+# Creates: data/Leslie_Cheung_wiki_cleaned.md
+
+# Process PDF biography to markdown
+python scripts/pdf_text_process.py
+# Creates: data/leslie_cheung_bio_cleaned.md
 ```
 
 ### 2. Index with Structure-Based Chunking
 
 ```bash
-# Index using structure-based chunking
+# Index using default files from constants (Wikipedia + PDF)
 semantic-index
 
-# Or with custom options
-semantic-index --words 400 --max-words 600 --min-words 50
+# Or specify custom files via JSON
+semantic-index --files '{"files":[{"path":"data/custom.md","source_type":"pdf","source_url":"..."}]}'
+
+# Or with custom chunking parameters
+semantic-index --words 400 --max-words 600 --overlap-words 50
 ```
 
 ### 3. Search
@@ -68,25 +76,26 @@ semantic-search
 
 # Or use in Python
 python -c "
-from semantic_search import SemanticSearcher
-searcher = SemanticSearcher(collection_name='wikipedia', chroma_db_path='.chroma')
-searcher.load()
-results = searcher.search('Who is Leslie Cheung?', top_k=3)
+from semantic_search import QueryOrchestrator
+orchestrator = QueryOrchestrator(collection_name='leslie_knowledge', chroma_db_path='.chroma')
+orchestrator.load()
+results = orchestrator.query('Who is Leslie Cheung?', top_k=3)
 print(results)
 "
 ```
 
 ## How Structure-Based Chunking Works
 
-Uses Wikipedia's natural organization instead of fixed-size or ML-based chunking:
+Uses markdown heading hierarchy instead of fixed-size or ML-based chunking:
 
-1. **Splits Wikipedia sections** - Uses `===` section markers as primary boundaries
+1. **Splits by markdown headings** - Uses `# through ######` as primary boundaries
 2. **Preserves small sections** - Keeps sections under 600 words intact
 3. **Splits large sections** - Divides sections over 600 words by paragraph breaks
 4. **Merges tiny sections** - Combines sections under 50 words with adjacent ones
-5. **Maintains metadata** - Tracks section names, word counts, and chunk indices
+5. **Adds 50-word overlap** - Includes last 50 words of previous chunk for context continuity
+6. **Maintains metadata** - Tracks section names, word counts, source type, source URL, and chunk indices
 
-**Result**: Chunks align with Wikipedia's natural organization, keeping related content together for better retrieval quality.
+**Result**: Chunks align with document structure, keeping related content together while preserving context across boundaries for better retrieval quality.
 
 ## Documentation
 
@@ -96,59 +105,79 @@ This README provides a quick start guide and overview. For comprehensive documen
 - [Installation Guide](docs/INSTALLATION.md) - Detailed installation with uv
 - [Claude Desktop Setup](docs/CLAUDE_DESKTOP_SETUP.md) - Integrate with Claude Desktop via MCP
 
-**Why two README files?**
-
-- **Main README.md** (this file) - Quick start, overview, and common usage patterns
-- **docs/README.md** - Full documentation with API reference, architecture details, and advanced topics
-
 ## Project Structure
 
 ```text
 .
 ├── src/semantic_search/      # Core library
 │   ├── __init__.py
-│   ├── embeddings.py        # Embedding providers (SentenceTransformer, OpenAI)
-│   ├── chunker.py           # Structure-based chunking logic
-│   ├── indexer.py           # Document indexing
-│   ├── searcher.py          # Semantic search
-│   ├── orchestrator.py      # Query orchestration layer
-│   ├── mcp_server.py        # MCP server for Claude Desktop
-│   └── cli.py               # CLI commands
-├── scripts/                  # Utility scripts
-│   ├── wiki_text_process.py # Wikipedia fetcher & cleaner
-│   ├── index.py             # Legacy indexing script
-│   └── search_cli.py        # Legacy search script
-├── data/                     # Wikipedia cleaned text
-├── .chroma/                  # ChromaDB vector store (gitignored)
-└── docs/                     # Documentation
+│   ├── constants.py          # Single source of truth for defaults
+│   ├── embeddings.py         # Embedding providers (SentenceTransformer, OpenAI)
+│   ├── chunker.py            # Structure-based markdown chunking
+│   ├── indexer.py            # Multi-source document indexing
+│   ├── searcher.py           # Semantic search
+│   ├── orchestrator.py       # Query orchestration layer
+│   ├── mcp_server.py         # MCP server for Claude Desktop
+│   └── cli.py                # CLI commands
+├── scripts/                   # Utility scripts
+│   ├── wiki_text_process.py  # Wikipedia fetcher & markdown converter
+│   └── pdf_text_process.py   # PDF to markdown converter (using pymupdf4llm)
+├── data/                      # Processed markdown files
+│   ├── Leslie_Cheung_wiki_cleaned.md
+│   ├── leslie_cheung_bio_cleaned.md
+├── .chroma/                   # ChromaDB vector store (gitignored)
+└── docs/                      # Documentation
 ```
 
 ## CLI Commands
 
 After installation, you get two commands:
 
-### `semantic-index` - Index Wikipedia articles
+### `semantic-index` - Index Documents
 
 ```bash
-semantic-index                              # Index default file
-semantic-index path/to/article.txt          # Index specific file
-semantic-index --words 400 --max-words 600  # Custom parameters
+semantic-index                                  # Use default files from constants
+semantic-index --files data/index_files.json    # Custom file list
+semantic-index --words 400 --overlap-words 50   # Custom chunking parameters
 ```
 
 **Options:**
 
+- `--files` - Path to JSON file list or JSON string (default: uses DEFAULT_INDEX_FILES from constants)
 - `--words, -w` - Target words per chunk (default: 400)
 - `--max-words` - Maximum words before forcing split (default: 600)
 - `--min-words` - Minimum words for valid chunk (default: 50)
-- `--batch-size, -b` - Embedding batch size (default: 32)
-- `--output, -o` - Output index file
+- `--overlap-words` - Words to overlap between chunks (default: 50)
+- `--batch-size, -b` - Embedding batch size (default: 1000)
+- `--collection, -c` - Collection name (default: leslie_knowledge)
+- `--chroma-db` - ChromaDB path (default: .chroma)
+- `--append, -a` - Append to existing collection (default: overwrite)
 
-### `semantic-search` - Interactive search
+**File List Format** (JSON):
+
+```json
+{
+  "files": [
+    {
+      "path": "data/Leslie_Cheung_wiki_cleaned.md",
+      "source_type": "wikipedia",
+      "source_url": "https://en.wikipedia.org/wiki/Leslie_Cheung"
+    },
+    {
+      "path": "data/leslie_cheung_bio_cleaned.md",
+      "source_type": "pdf",
+      "source_url": ""
+    }
+  ]
+}
+```
+
+### `semantic-search` - Interactive Search
 
 ```bash
 semantic-search                                        # Search default collection
-semantic-search --top-k 10                            # Return more results
-semantic-search --collection my_docs --chroma-db .db  # Search specific collection
+semantic-search --top-k 10                             # Return more results
+semantic-search --collection my_docs --chroma-db .db   # Search specific collection
 ```
 
 ## Python API
@@ -160,7 +189,7 @@ from semantic_search import QueryOrchestrator
 
 # Create orchestrator (uses default all-MiniLM-L6-v2 model)
 orchestrator = QueryOrchestrator(
-    collection_name="wikipedia",
+    collection_name="leslie_knowledge",
     chroma_db_path=".chroma"
 )
 orchestrator.load()
@@ -200,17 +229,22 @@ indexer = DocumentIndexer(
     target_words=400,
     max_words=600,
     min_words=50,
+    overlap_words=50,
     batch_size=16  # Smaller batch for larger models
 )
+
+# Using default files from constants
+from semantic_search.constants import DEFAULT_INDEX_FILES
+
 indexer.index_document(
-    "data/Leslie_Cheung_cleaned.txt",
-    collection_name="wikipedia",
+    files=DEFAULT_INDEX_FILES["files"],
+    collection_name="leslie_knowledge",
     chroma_db_path=".chroma"
 )
 
 # Search with same provider
 orchestrator = QueryOrchestrator(
-    collection_name="wikipedia",
+    collection_name="leslie_knowledge",
     chroma_db_path=".chroma",
     embedding_provider=provider
 )
@@ -253,7 +287,7 @@ uv pip install -e ".[mcp]"
 # Edit ~/Library/Application Support/Claude/claude_desktop_config.json
 {
   "mcpServers": {
-    "semantic-search": {
+    "leslie-knowledge": {
       "command": "/path/to/.venv/bin/python",
       "args": ["-m", "semantic_search.mcp_server"],
       "cwd": "/path/to/project"
@@ -266,6 +300,43 @@ uv pip install -e ".[mcp]"
 
 See [CLAUDE_DESKTOP_SETUP.md](docs/CLAUDE_DESKTOP_SETUP.md) for details.
 
+## Configuration
+
+All defaults are centralized in `src/semantic_search/constants.py`:
+
+```python
+# ChromaDB defaults
+DEFAULT_COLLECTION_NAME = "leslie_knowledge"
+DEFAULT_CHROMA_DB_PATH = ".chroma"
+
+# Chunking defaults
+DEFAULT_TARGET_WORDS = 400
+DEFAULT_MAX_WORDS = 600
+DEFAULT_MIN_WORDS = 50
+DEFAULT_OVERLAP_WORDS = 50
+
+# Embedding defaults
+DEFAULT_BATCH_SIZE = 1000
+
+# Default files configuration
+DEFAULT_INDEX_FILES = {
+    "files": [
+        {
+            "path": "data/Leslie_Cheung_wiki_cleaned.md",
+            "source_type": "wikipedia",
+            "source_url": "https://en.wikipedia.org/wiki/Leslie_Cheung"
+        },
+        {
+            "path": "data/leslie_cheung_bio_cleaned.md",
+            "source_type": "pdf",
+            "source_url": ""
+        }
+    ]
+}
+```
+
+Change these values in one place to affect the entire system.
+
 ## Requirements
 
 - Python 3.9+
@@ -273,12 +344,11 @@ See [CLAUDE_DESKTOP_SETUP.md](docs/CLAUDE_DESKTOP_SETUP.md) for details.
   - numpy (vector operations)
   - chromadb (vector database with HNSW indexing)
   - sentence-transformers (local embedding models)
+  - pymupdf4llm (PDF to markdown conversion)
+  - mwparserfromhell (Wikipedia parsing)
 - **Optional Dependencies:**
   - mcp (for Claude Desktop integration)
   - openai (for OpenAI embedding provider)
-- **Wikipedia Processing:**
-  - mwparserfromhell (Wikipedia parsing)
-  - requests (Wikipedia fetching)
 
 See `pyproject.toml` for full dependency list.
 

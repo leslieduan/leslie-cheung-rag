@@ -8,6 +8,8 @@ and data access (searchers, indexes).
 
 from typing import Dict, List, Optional, Tuple
 
+from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
+
 from .embeddings import EmbeddingProvider, SentenceTransformerProvider
 from .searcher import SemanticSearcher
 
@@ -25,8 +27,8 @@ class QueryOrchestrator:
     # For most cases, it is always better to put different data sources into one single collection and distinguish them with metadata fields.
     def __init__(
         self,
-        collection_name: str = "wikipedia",
-        chroma_db_path: str = ".chroma",
+        collection_name: str = DEFAULT_COLLECTION_NAME,
+        chroma_db_path: str = DEFAULT_CHROMA_DB_PATH,
         embedding_provider: Optional[EmbeddingProvider] = None,
     ):
         """

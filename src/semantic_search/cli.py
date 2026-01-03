@@ -5,10 +5,19 @@ Provides command-line interfaces for indexing and searching.
 """
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
+from .constants import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_CHROMA_DB_PATH,
+    DEFAULT_COLLECTION_NAME,
+    DEFAULT_INDEX_FILES,
+    DEFAULT_MAX_WORDS,
+    DEFAULT_MIN_WORDS,
+    DEFAULT_OVERLAP_WORDS,
+    DEFAULT_TARGET_WORDS,
+)
 from .embeddings import SentenceTransformerProvider
 from .indexer import DocumentIndexer
 from .orchestrator import QueryOrchestrator
@@ -16,30 +25,25 @@ from .orchestrator import QueryOrchestrator
 
 def index_main():
     """Main entry point for semantic-index CLI command."""
-    # Get project root for defaults
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.dirname(os.path.dirname(script_dir))
-
-    default_chroma_db = os.path.join(project_root, ".chroma")
-
     parser = argparse.ArgumentParser(
         description="Index one or multiple documents for semantic search using structured file list"
     )
     parser.add_argument(
         "--files",
-        required=True,
-        help='Path to JSON file or JSON string with file list. Format: {"files": [{"path": "...", "source_type": "...", "source_url": "..."}]}',
+        required=False,
+        default=None,
+        help='Path to JSON file or JSON string with file list. Format: {"files": [{"path": "...", "source_type": "...", "source_url": "..."}]}. If not provided, uses default files from constants.',
     )
     parser.add_argument(
         "-c",
         "--collection",
-        default="leslie_knowledge",
-        help="ChromaDB collection name (default: leslie_knowledge)",
+        default=DEFAULT_COLLECTION_NAME,
+        help=f"ChromaDB collection name (default: {DEFAULT_COLLECTION_NAME})",
     )
     parser.add_argument(
         "--chroma-db",
-        default=default_chroma_db,
-        help=f"ChromaDB directory path (default: {default_chroma_db})",
+        default=DEFAULT_CHROMA_DB_PATH,
+        help=f"ChromaDB directory path (default: {DEFAULT_CHROMA_DB_PATH})",
     )
     parser.add_argument(
         "-a",
@@ -51,52 +55,54 @@ def index_main():
         "-w",
         "--words",
         type=int,
-        default=400,
-        help="Target words per chunk (default: 400)",
+        default=DEFAULT_TARGET_WORDS,
+        help=f"Target words per chunk (default: {DEFAULT_TARGET_WORDS})",
     )
     parser.add_argument(
         "--max-words",
         type=int,
-        default=600,
-        help="Maximum words before forcing a split (default: 600)",
+        default=DEFAULT_MAX_WORDS,
+        help=f"Maximum words before forcing a split (default: {DEFAULT_MAX_WORDS})",
     )
     parser.add_argument(
         "--min-words",
         type=int,
-        default=50,
-        help="Minimum words for a valid chunk (default: 50)",
+        default=DEFAULT_MIN_WORDS,
+        help=f"Minimum words for a valid chunk (default: {DEFAULT_MIN_WORDS})",
+    )
+    parser.add_argument(
+        "--overlap-words",
+        type=int,
+        default=DEFAULT_OVERLAP_WORDS,
+        help=f"Words to overlap between consecutive chunks (default: {DEFAULT_OVERLAP_WORDS})",
     )
     parser.add_argument(
         "-b",
         "--batch-size",
         type=int,
-        default=1000,
-        help="Batch size for encoding (default: 1000)",
+        default=DEFAULT_BATCH_SIZE,
+        help=f"Batch size for encoding (default: {DEFAULT_BATCH_SIZE})",
     )
 
     args = parser.parse_args()
 
-    # Parse files JSON (either path to file or JSON string)
+    # Parse files: default from constants or JSON string
     import json
 
-    try:
-        # Try to load as JSON file first
-        if os.path.exists(args.files):
-            with open(args.files, "r") as f:
-                files_config = json.load(f)
-        else:
-            # Try to parse as JSON string
+    if args.files is None:
+        # Use default from constants
+        files_config = DEFAULT_INDEX_FILES
+    else:
+        # Parse JSON string
+        try:
             files_config = json.loads(args.files)
-    except json.JSONDecodeError as e:
-        print(f"❌ Error: Invalid JSON format: {e}", file=sys.stderr)
-        print(
-            'Expected format: {"files": [{"path": "...", "source_type": "...", "source_url": "..."}]}',
-            file=sys.stderr,
-        )
-        return 1
-    except Exception as e:
-        print(f"❌ Error reading files config: {e}", file=sys.stderr)
-        return 1
+        except json.JSONDecodeError as e:
+            print(f"❌ Error: Invalid JSON format: {e}", file=sys.stderr)
+            print(
+                'Expected format: {"files": [{"path": "...", "source_type": "...", "source_url": "..."}]}',
+                file=sys.stderr,
+            )
+            return 1
 
     # Validate structure
     if "files" not in files_config or not isinstance(files_config["files"], list):
@@ -134,6 +140,7 @@ def index_main():
         target_words=args.words,
         max_words=args.max_words,
         min_words=args.min_words,
+        overlap_words=args.overlap_words,
         batch_size=args.batch_size,
     )
 
@@ -163,25 +170,19 @@ def index_main():
 
 def search_main():
     """Main entry point for semantic-search CLI command."""
-    # Get project root for defaults
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.dirname(os.path.dirname(script_dir))
-
-    default_chroma_db = os.path.join(project_root, ".chroma")
-
     parser = argparse.ArgumentParser(
         description="Semantic search through indexed documents"
     )
     parser.add_argument(
         "-c",
         "--collection",
-        default="wikipedia",
-        help="ChromaDB collection name (default: wikipedia)",
+        default=DEFAULT_COLLECTION_NAME,
+        help=f"ChromaDB collection name (default: {DEFAULT_COLLECTION_NAME})",
     )
     parser.add_argument(
         "--chroma-db",
-        default=default_chroma_db,
-        help=f"ChromaDB directory path (default: {default_chroma_db})",
+        default=DEFAULT_CHROMA_DB_PATH,
+        help=f"ChromaDB directory path (default: {DEFAULT_CHROMA_DB_PATH})",
     )
     parser.add_argument(
         "-k",

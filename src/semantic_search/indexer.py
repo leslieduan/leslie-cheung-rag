@@ -12,6 +12,15 @@ import chromadb
 import numpy as np
 
 from .chunker import DocumentChunker
+from .constants import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_CHROMA_DB_PATH,
+    DEFAULT_COLLECTION_NAME,
+    DEFAULT_MAX_WORDS,
+    DEFAULT_MIN_WORDS,
+    DEFAULT_OVERLAP_WORDS,
+    DEFAULT_TARGET_WORDS,
+)
 from .embeddings import EmbeddingProvider
 
 
@@ -21,10 +30,11 @@ class DocumentIndexer:
     def __init__(
         self,
         embedding_provider: EmbeddingProvider,
-        target_words: int = 400,
-        max_words: int = 600,
-        min_words: int = 50,
-        batch_size: int = 1000,
+        target_words: int = DEFAULT_TARGET_WORDS,
+        max_words: int = DEFAULT_MAX_WORDS,
+        min_words: int = DEFAULT_MIN_WORDS,
+        overlap_words: int = DEFAULT_OVERLAP_WORDS,
+        batch_size: int = DEFAULT_BATCH_SIZE,
     ):
         """
         Initialize the indexer.
@@ -34,24 +44,27 @@ class DocumentIndexer:
             target_words: Target words per chunk
             max_words: Maximum words before forcing a split
             min_words: Minimum words for a valid chunk
+            overlap_words: Words to overlap between consecutive chunks
             batch_size: Batch size for embedding generation
         """
         self.embedding_provider = embedding_provider
         self.target_words = target_words
         self.max_words = max_words
         self.min_words = min_words
+        self.overlap_words = overlap_words
         self.batch_size = batch_size
         self.chunker = DocumentChunker(
             target_words=target_words,
             max_words=max_words,
             min_words=min_words,
+            overlap_words=overlap_words,
         )
 
     def index_document(
         self,
         files: list[dict],
-        collection_name: str = "leslie_knowledge",
-        chroma_db_path: str = ".chroma",
+        collection_name: str = DEFAULT_COLLECTION_NAME,
+        chroma_db_path: str = DEFAULT_CHROMA_DB_PATH,
         append: bool = False,
     ) -> Dict:
         """

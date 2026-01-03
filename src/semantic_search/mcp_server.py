@@ -45,11 +45,14 @@ uv pip install -e ".[mcp]" did two things:
 if __name__ == "__main__":
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
 from semantic_search.orchestrator import QueryOrchestrator
 
 # Configuration
-COLLECTION_NAME = "leslie_knowledge"
-CHROMA_DB_PATH = os.path.join(os.path.dirname(__file__), "..", "..", ".chroma")
+COLLECTION_NAME = DEFAULT_COLLECTION_NAME
+CHROMA_DB_PATH = os.path.join(
+    os.path.dirname(__file__), "..", "..", DEFAULT_CHROMA_DB_PATH
+)
 
 # Global state
 orchestrator = None

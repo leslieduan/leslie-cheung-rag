@@ -10,6 +10,13 @@ import re
 from dataclasses import dataclass
 from typing import List, Optional
 
+from .constants import (
+    DEFAULT_MAX_WORDS,
+    DEFAULT_MIN_WORDS,
+    DEFAULT_OVERLAP_WORDS,
+    DEFAULT_TARGET_WORDS,
+)
+
 
 @dataclass
 class Chunk:
@@ -29,9 +36,10 @@ class DocumentChunker:
 
     def __init__(
         self,
-        target_words: int = 400,
-        max_words: int = 600,
-        min_words: int = 50,
+        target_words: int = DEFAULT_TARGET_WORDS,
+        max_words: int = DEFAULT_MAX_WORDS,
+        min_words: int = DEFAULT_MIN_WORDS,
+        overlap_words: int = DEFAULT_OVERLAP_WORDS,
     ):
         """
         Initialize the chunker.
@@ -40,10 +48,12 @@ class DocumentChunker:
             target_words: Target number of words per chunk
             max_words: Maximum words before forcing a split
             min_words: Minimum words for a valid chunk
+            overlap_words: Number of words to overlap between consecutive chunks
         """
         self.target_words = target_words
         self.max_words = max_words
         self.min_words = min_words
+        self.overlap_words = overlap_words
 
     def chunk_text(
         self, text: str, source_file: str = "unknown", metadata: Optional[dict] = None
@@ -64,6 +74,7 @@ class DocumentChunker:
             List of Chunk objects
         """
         chunks = []
+        previous_overlap = ""  # Track overlap from previous chunk
 
         # Split into sections based on markdown headings
         sections = self._split_into_markdown_sections(text)
@@ -92,8 +103,10 @@ class DocumentChunker:
                         source_file=source_file,
                         chapter=combined_title,
                         metadata=metadata,
+                        overlap_prefix=previous_overlap,
                     )
                     chunks.append(chunk)
+                    previous_overlap = self._extract_overlap(chunk.content)
                     # Reset accumulator
                     small_section_accumulator = []
                     small_section_titles = []
@@ -111,8 +124,10 @@ class DocumentChunker:
                     source_file=source_file,
                     chapter=combined_title,
                     metadata=metadata,
+                    overlap_prefix=previous_overlap,
                 )
                 chunks.append(chunk)
+                previous_overlap = self._extract_overlap(chunk.content)
                 # Reset accumulator
                 small_section_accumulator = []
                 small_section_titles = []
@@ -126,8 +141,10 @@ class DocumentChunker:
                     source_file=source_file,
                     chapter=section_title,
                     metadata=metadata,
+                    overlap_prefix=previous_overlap,
                 )
                 chunks.append(chunk)
+                previous_overlap = self._extract_overlap(chunk.content)
                 continue
 
             # Large section? Split by paragraphs
@@ -151,8 +168,10 @@ class DocumentChunker:
                         source_file=source_file,
                         chapter=section_title,
                         metadata=metadata,
+                        overlap_prefix=previous_overlap,
                     )
                     chunks.append(chunk)
+                    previous_overlap = self._extract_overlap(chunk.content)
                     current = [para]
                     current_words = para_words
                 # Have we reached target size?
@@ -165,8 +184,10 @@ class DocumentChunker:
                         source_file=source_file,
                         chapter=section_title,
                         metadata=metadata,
+                        overlap_prefix=previous_overlap,
                     )
                     chunks.append(chunk)
+                    previous_overlap = self._extract_overlap(chunk.content)
                     current = []
                     current_words = 0
                 else:
@@ -184,8 +205,10 @@ class DocumentChunker:
                         source_file=source_file,
                         chapter=section_title,
                         metadata=metadata,
+                        overlap_prefix=previous_overlap,
                     )
                     chunks.append(chunk)
+                    previous_overlap = self._extract_overlap(chunk.content)
 
         # Add any remaining accumulated small sections at the end
         if small_section_accumulator:
@@ -197,6 +220,7 @@ class DocumentChunker:
                 source_file=source_file,
                 chapter=combined_title,
                 metadata=metadata,
+                overlap_prefix=previous_overlap,
             )
             chunks.append(chunk)
 
@@ -254,6 +278,20 @@ class DocumentChunker:
         """Count words in text."""
         return len(text.split())
 
+    def _extract_overlap(self, text: str) -> str:
+        """Extract last N words from text for overlap with next chunk."""
+        if self.overlap_words <= 0:
+            return ""
+
+        words = text.split()
+        if len(words) <= self.overlap_words:
+            # If text is shorter than overlap, use the whole text
+            return text
+
+        # Extract last N words
+        overlap_text = " ".join(words[-self.overlap_words :])
+        return overlap_text
+
     def _create_chunk(
         self,
         content: str,
@@ -261,20 +299,41 @@ class DocumentChunker:
         source_file: str,
         chapter: str,
         metadata: Optional[dict] = None,
+        overlap_prefix: str = "",
     ) -> Chunk:
-        """Create a Chunk object with metadata."""
+        """
+        Create a Chunk object with metadata.
+
+        Args:
+            content: The main content for this chunk
+            chunk_index: Index of this chunk
+            source_file: Source filename
+            chapter: Chapter/section name
+            metadata: Additional metadata
+            overlap_prefix: Text from previous chunk to prepend for context
+
+        Returns:
+            Chunk object with overlap prepended to content
+        """
+        # Prepend overlap if provided
+        if overlap_prefix:
+            full_content = overlap_prefix + "\n\n" + content
+        else:
+            full_content = content
+
         chunk_id = f"{source_file}_chunk_{chunk_index:04d}"
 
         chunk_metadata = {
             "source_file": source_file,
             "chunk_index": chunk_index,
             "chapter": chapter,
-            "word_count": self._count_words(content),
-            "char_count": len(content),
+            "word_count": self._count_words(full_content),
+            "char_count": len(full_content),
+            "has_overlap": bool(overlap_prefix),
         }
 
         # Add any additional metadata
         if metadata:
             chunk_metadata.update(metadata)
 
-        return Chunk(content=content, metadata=chunk_metadata, chunk_id=chunk_id)
+        return Chunk(content=full_content, metadata=chunk_metadata, chunk_id=chunk_id)
