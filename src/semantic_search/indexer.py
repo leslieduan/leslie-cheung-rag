@@ -24,7 +24,7 @@ class DocumentIndexer:
         target_words: int = 400,
         max_words: int = 600,
         min_words: int = 50,
-        batch_size: int = 32,
+        batch_size: int = 1000,
     ):
         """
         Initialize the indexer.
@@ -49,194 +49,186 @@ class DocumentIndexer:
 
     def index_document(
         self,
-        filepath: str,
-        collection_name: str = "wikipedia",
+        files: list[dict],
+        collection_name: str = "leslie_knowledge",
         chroma_db_path: str = ".chroma",
-        verbose: bool = True,
+        append: bool = False,
     ) -> Dict:
         """
-        Index a Wikipedia document: read, chunk semantically, embed, and save to ChromaDB.
+        Index one or multiple documents: read, chunk, embed, and save to ChromaDB.
 
         Args:
-            filepath: Path to Wikipedia cleaned text file to index
-            collection_name: Name of the ChromaDB collection (default: "wikipedia")
-            chroma_db_path: Directory path where ChromaDB stores data (default: ".chroma")
-            verbose: Whether to print progress
+            files: List of file configurations, each dict must contain:
+                   - "filepath": str (required) - path to markdown/text file
+                   - "source_type": str (required) - "wikipedia", "pdf", "web", etc.
+                   - "source_url": str (optional) - URL or identifier
+            collection_name: Name of the ChromaDB collection
+            chroma_db_path: Directory path where ChromaDB stores data
+            append: If True, append files to existing collection;
+                   If False, overwrite collection (delete old, create new)
 
         Returns:
             Dictionary with indexing statistics
+
+        Example:
+            files = [
+                {"filepath": "data/wiki.md", "source_type": "wikipedia", "source_url": "https://..."},
+                {"filepath": "data/book.md", "source_type": "pdf", "source_url": "Book Title"}
+            ]
+            indexer.index_document(files, collection_name="knowledge")
         """
-        if verbose:
-            print(f"\n📚 Indexing document: {filepath}")
-            print("=" * 60)
+        if not files:
+            raise ValueError("No files provided for indexing")
 
-        # Read document
-        if verbose:
-            print("\n1. Reading document...")
+        # Validate each file entry
+        for idx, file_info in enumerate(files):
+            if not isinstance(file_info, dict):
+                raise ValueError(f"File {idx}: must be a dictionary")
+            if "filepath" not in file_info:
+                raise ValueError(f"File {idx}: missing required 'filepath' field")
+            if "source_type" not in file_info:
+                raise ValueError(f"File {idx}: missing required 'source_type' field")
 
-        with open(filepath, "r", encoding="utf-8") as f:
-            text = f.read()
+        total_chunks = 0
+        total_words = 0
+        all_chunks = []
+        all_embeddings = []
 
-        word_count = len(text.split())
-        if verbose:
-            print(f"   ✓ Loaded {word_count:,} words")
+        # Show summary
+        num_files = len(files)
+        print(f"\n📚 Indexing {num_files} file{'s' if num_files > 1 else ''}")
+        print(f"   Collection: {collection_name}")
+        print(f"   Mode: {'Append' if append else 'Overwrite'}")
+        print("=" * 60)
 
-        # Chunk document using hybrid chunking
-        if verbose:
-            print("\n2. Chunking document (structure-based strategy)...")
+        # Process each file, generate chunks and embeddings for all files
+        for idx, file_info in enumerate(files):
+            file_path = file_info["filepath"]
+            file_source_type = file_info["source_type"]
+            file_source_url = file_info.get("source_url")  # Optional
 
-        source_filename = os.path.basename(filepath)
-        chunks = self.chunker.chunk_text(text, source_file=source_filename)
+            if num_files > 1:
+                print(
+                    f"\n[{idx + 1}/{num_files}] {os.path.basename(file_path)}", end=""
+                )
+            else:
+                print(f"\nProcessing: {os.path.basename(file_path)}")
 
-        if verbose:
-            print(f"   ✓ Created {len(chunks)} chunks")
-            avg_words = np.mean([c.metadata["word_count"] for c in chunks])
-            print(f"   ✓ Average chunk size: {avg_words:.0f} words")
+            # Read and chunk this file
+            source_filename = os.path.basename(file_path)
 
-            # Show section distribution
-            sections = {}
-            for chunk in chunks:
-                section = chunk.metadata.get(
-                    "chapter", "Unknown"
-                )  # 'chapter' key used for sections
-                sections[section] = sections.get(section, 0) + 1
+            source_metadata = {
+                "source_type": file_source_type,
+                "source_file": source_filename,
+            }
+            if file_source_url:
+                source_metadata["source_url"] = file_source_url
 
-            print(f"\n   📖 Wikipedia sections found: {len(sections)}")
-            for section, count in list(sections.items())[:5]:
-                print(f"      - {section}: {count} chunks")
-            if len(sections) > 5:
-                print(f"      ... and {len(sections) - 5} more")
+            with open(file_path, "r", encoding="utf-8") as f:
+                text = f.read()
 
-        # Generate embeddings using provider
-        if verbose:
-            print(
-                f"\n3. Generating embeddings using {self.embedding_provider.get_model_name()}..."
+            word_count = len(text.split())
+            chunks = self.chunker.chunk_text(
+                text, source_file=source_filename, metadata=source_metadata
             )
-            print(f"   Embedding dimension: {self.embedding_provider.get_dimension()}")
 
-        chunk_texts = [chunk.content for chunk in chunks]
+            # Generate embeddings for this file
+            chunk_texts = [chunk.content for chunk in chunks]
+            embeddings = self.embedding_provider.embed(chunk_texts, normalize=True)
 
-        # Use embedding provider (handles batching internally for API providers)
-        embeddings = self.embedding_provider.embed(chunk_texts, normalize=True)
+            all_chunks.extend(chunks)
+            all_embeddings.append(embeddings)
 
-        if verbose:
-            print(f"   ✓ Generated {len(embeddings)} embeddings")
-            print(f"   ✓ Embedding shape: {embeddings.shape}")
+            total_chunks += len(chunks)
+            total_words += word_count
 
-        # Initialize ChromaDB client
-        if verbose:
-            print(f"\n5. Initializing ChromaDB at {chroma_db_path}...")
+            if num_files > 1:
+                print(f" → {word_count:,} words, {len(chunks)} chunks ✓")
+            else:
+                print(f"   Words: {word_count:,}")
+                print(f"   Chunks: {len(chunks)}")
+                print(f"   Embeddings: {embeddings.shape}")
 
+        # Combine all embeddings
+        combined_embeddings = np.vstack(all_embeddings)
+
+        # Initialize ChromaDB
+        print(f"\n💾 Saving to ChromaDB...")
         client = chromadb.PersistentClient(path=chroma_db_path)
 
-        # Delete collection if it exists (to allow re-indexing)
-        try:
-            client.delete_collection(name=collection_name)
-            if verbose:
-                print(f"   ✓ Deleted existing collection '{collection_name}'")
-        except:
-            pass  # Collection doesn't exist yet
-
-        # Clean up orphaned segments (ChromaDB v1.4.0 manual GC workaround)
-        #
-        # ChromaDB's delete_collection() removes metadata from SQLite but leaves
-        # UUID segment folders on disk. As of v1.4.0, there's no automatic GC.
-        #
-        # This manual cleanup:
-        # 1. Queries SQLite to find segments still referenced by collections
-        # 2. Removes UUID folders that aren't in the segments table
-        # 3. Safe for multi-collection scenarios
-        try:
-            import re
-            import shutil
-            import sqlite3
-
-            # Get active segment IDs from SQLite
-            db_path = os.path.join(chroma_db_path, "chroma.sqlite3")
-            if os.path.exists(db_path):
-                conn = sqlite3.connect(db_path)
-                cursor = conn.cursor()
-                cursor.execute("SELECT id FROM segments WHERE scope = 'VECTOR'")
-                active_segment_ids = {row[0] for row in cursor.fetchall()}
-                conn.close()
-
-                # Find and remove orphaned UUID folders
-                uuid_pattern = re.compile(
-                    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        # Handle collection: append vs overwrite
+        if append:
+            # Append mode: if existing, use existing; else, create new
+            try:
+                collection = client.get_collection(name=collection_name)
+                existing_count = collection.count()
+                print(
+                    f"   Appending to existing collection ({existing_count} existing chunks)"
                 )
+            except:
+                # Collection doesn't exist, create new
+                collection = client.create_collection(
+                    name=collection_name,
+                    metadata={
+                        "model": self.embedding_provider.get_model_name(),
+                        "created_at": datetime.now().isoformat(),
+                        "embedding_dim": str(self.embedding_provider.get_dimension()),
+                        "description": "Multi-source RAG collection",
+                    },
+                )
+                print(f"   Created new collection")
+        else:
+            # Overwrite mode: delete old and create new
+            try:
+                client.delete_collection(name=collection_name)
+                print(f"   Deleted old collection '{collection_name}'")
+            except:
+                pass  # Collection didn't exist
 
-                for item in os.listdir(chroma_db_path):
-                    item_path = os.path.join(chroma_db_path, item)
-                    if os.path.isdir(item_path) and uuid_pattern.match(item):
-                        # Remove if not in active segments
-                        if item not in active_segment_ids:
-                            shutil.rmtree(item_path)
-                            if verbose:
-                                print(
-                                    f"   ✓ Cleaned up orphaned segment: {item[:8]}..."
-                                )
-        except Exception as e:
-            # Don't fail indexing if cleanup fails
-            if verbose:
-                print(f"   ⚠ Warning: Could not clean up orphaned segments: {e}")
-            pass
-        # TODOS: High priority! currently, the collection only incude one document's chunks. Future versions should support multi-document into one collection with specified metadata.
-        # Create collection with metadata
-        collection = client.create_collection(
-            name=collection_name,
-            metadata={
-                "source_file": source_filename,
-                "model": self.embedding_provider.get_model_name(),
-                "created_at": datetime.now().isoformat(),
-                "total_words": str(word_count),
-                "embedding_dim": str(self.embedding_provider.get_dimension()),
-                "num_chunks": str(len(chunks)),
-            },
-        )
-
-        if verbose:
-            print(f"   ✓ Created collection '{collection_name}'")
-
-        # Save to ChromaDB
-        if verbose:
-            print(f"\n6. Saving {len(chunks)} chunks to ChromaDB...")
+            collection = client.create_collection(
+                name=collection_name,
+                metadata={
+                    "model": self.embedding_provider.get_model_name(),
+                    "created_at": datetime.now().isoformat(),
+                    "embedding_dim": str(self.embedding_provider.get_dimension()),
+                    "description": "Multi-source RAG collection",
+                },
+            )
+            print(f"   Created new collection '{collection_name}'")
 
         # Prepare data for ChromaDB
-        ids = [chunk.chunk_id for chunk in chunks]
-        documents = [chunk.content for chunk in chunks]
-        metadatas = [chunk.metadata for chunk in chunks]
-        embeddings_list = embeddings.tolist()
+        ids = [chunk.chunk_id for chunk in all_chunks]
+        documents = [chunk.content for chunk in all_chunks]
+        metadatas = [chunk.metadata for chunk in all_chunks]
+        embeddings_list = combined_embeddings.tolist()
 
-        # Add to collection in batches (ChromaDB recommends < 40k documents per batch)
+        # Add to collection in batches
         batch_size = 1000
-        for i in range(0, len(chunks), batch_size):
-            end_idx = min(i + batch_size, len(chunks))
+        for i in range(0, len(all_chunks), batch_size):
+            end_idx = min(i + batch_size, len(all_chunks))
             collection.add(
                 ids=ids[i:end_idx],
                 embeddings=embeddings_list[i:end_idx],
                 documents=documents[i:end_idx],
                 metadatas=metadatas[i:end_idx],
             )
-            if verbose and len(chunks) > batch_size:
-                print(
-                    f"   ✓ Saved batch {i // batch_size + 1} ({end_idx}/{len(chunks)})"
-                )
 
-        if verbose:
-            print(f"   ✓ All chunks saved to ChromaDB")
-            print("\n" + "=" * 60)
-            print("✅ Indexing complete!")
-            print(f"\n   Document: {source_filename}")
-            print(f"   Chunks: {len(chunks)}")
-            print(f"   Embeddings: {embeddings.shape}")
-            print(f"   ChromaDB: {chroma_db_path}")
-            print(f"   Collection: {collection_name}")
-            print("=" * 60)
+        print(f"   ✓ Saved {total_chunks} chunks to ChromaDB")
+
+        # Summary
+        print("\n" + "=" * 60)
+        print("✅ Indexing complete!")
+        print(f"   Files: {num_files}")
+        print(f"   Total chunks: {total_chunks}")
+        print(f"   Total words: {total_words:,}")
+        print(f"   Collection: {collection_name}")
+        print(f"   ChromaDB: {chroma_db_path}")
+        print("=" * 60)
 
         return {
-            "num_chunks": len(chunks),
-            "num_sections": len(sections),
-            "total_words": word_count,
+            "num_files": num_files,
+            "total_chunks": total_chunks,
+            "total_words": total_words,
             "collection_name": collection_name,
             "chroma_db_path": chroma_db_path,
         }

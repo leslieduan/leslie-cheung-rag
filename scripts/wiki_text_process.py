@@ -23,6 +23,8 @@ def fetch_and_clean_wikitext(
     """
     Fetch raw Wikipedia wikitext and clean it for RAG ingestion.
 
+    Returns sections as a dictionary for markdown conversion.
+
     Args:
         title: Wikipedia page title (e.g. "Leslie_Cheung")
         lang: Language code
@@ -150,6 +152,29 @@ def fetch_and_clean_wikitext(
     return sections
 
 
+def sections_to_markdown(sections: Dict[str, str]) -> str:
+    """
+    Convert sections dictionary to markdown format.
+
+    Args:
+        sections: Dictionary of {section_title: section_text}
+
+    Returns:
+        Markdown formatted text with # headings
+    """
+    markdown_lines = []
+
+    for heading, text in sections.items():
+        # Use ## for main sections (H2 in markdown)
+        # This leaves # (H1) for the document title if needed
+        markdown_lines.append(f"## {heading}")
+        markdown_lines.append("")  # Blank line after heading
+        markdown_lines.append(text)
+        markdown_lines.append("")  # Blank line between sections
+
+    return "\n".join(markdown_lines)
+
+
 # ------------------------------------------------------------
 # Example usage
 # ------------------------------------------------------------
@@ -164,32 +189,33 @@ if __name__ == "__main__":
     print(f"Extracted {len(sections)} sections:\n")
 
     for heading, text in sections.items():
-        print(f"=== {heading} ===")
+        print(f"## {heading}")
         print(text[:200])
         print()
 
     # ------------------------------------------------------------
-    # Save to cache folder
+    # Save to data folder as markdown
     # ------------------------------------------------------------
-    # Get path to cache folder (relative to script location)
+    # Get path to data folder (relative to script location)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(script_dir)
-    daat_dir = os.path.join(project_root, "data")
+    data_dir = os.path.join(project_root, "data")
 
-    # Create cache directory if it doesn't exist
-    os.makedirs(daat_dir, exist_ok=True)
+    # Create data directory if it doesn't exist
+    os.makedirs(data_dir, exist_ok=True)
 
-    # Save cleaned text
-    output_file = os.path.join(daat_dir, f"{title}_cleaned.txt")
+    # Convert to markdown format
+    markdown_text = sections_to_markdown(sections)
+
+    # Save as markdown file
+    output_file = os.path.join(data_dir, f"{title}_wiki_cleaned.md")
 
     with open(output_file, "w", encoding="utf-8") as f:
-        for heading, text in sections.items():
-            f.write(f"{'='*80}\n")
-            f.write(f"{heading}\n")
-            f.write(f"{'='*80}\n\n")
-            f.write(text)
-            f.write("\n\n")
+        # Add document title (H1)
+        f.write(f"# {title.replace('_', ' ')}\n\n")
+        f.write(markdown_text)
 
-    print(f"✅ Saved cleaned text to: {output_file}")
+    print(f"✅ Saved markdown to: {output_file}")
     print(f"📊 Total sections: {len(sections)}")
-    print(f"📝 Total characters: {sum(len(text) for text in sections.values())}")
+    print(f"📝 Total characters: {len(markdown_text):,}")
+    print(f"📑 Heading format: # (H1) for title, ## (H2) for sections")

@@ -1,7 +1,8 @@
 """
 Document Chunker
 
-Splits Wikipedia documents into chunks using section structure and paragraph boundaries.
+Splits markdown documents into chunks using heading structure and paragraph boundaries.
+Supports markdown from both Wikipedia and PDF sources.
 Fast and efficient chunking without requiring ML models.
 """
 
@@ -20,7 +21,11 @@ class Chunk:
 
 
 class DocumentChunker:
-    """Chunks Wikipedia documents using section structure and paragraph boundaries."""
+    """
+    Chunks markdown documents using heading structure and paragraph boundaries.
+
+    Works with markdown from both Wikipedia and PDF sources.
+    """
 
     def __init__(
         self,
@@ -44,22 +49,24 @@ class DocumentChunker:
         self, text: str, source_file: str = "unknown", metadata: Optional[dict] = None
     ) -> List[Chunk]:
         """
-        Chunk Wikipedia document using section structure and paragraph boundaries.
+        Chunk markdown document using heading structure and paragraph boundaries.
 
-        Uses Wikipedia's natural section divisions and respects paragraph breaks.
+        Uses document's natural heading divisions (# headings) and respects paragraph breaks.
         For large sections, splits by paragraphs to maintain target chunk size.
         Small sections are accumulated together to meet minimum size requirements.
 
         Args:
-            text: The Wikipedia cleaned text to chunk
+            text: The markdown text to chunk
             source_file: Source filename for metadata
-            metadata: Additional metadata to include
+            metadata: Additional metadata to include (e.g., source_type, source_url)
 
         Returns:
             List of Chunk objects
         """
         chunks = []
-        sections = self._split_into_sections(text)
+
+        # Split into sections based on markdown headings
+        sections = self._split_into_markdown_sections(text)
 
         # Accumulator for small sections
         small_section_accumulator = []
@@ -195,58 +202,51 @@ class DocumentChunker:
 
         return chunks
 
-    def _split_into_sections(self, text: str) -> List[tuple]:
+    def _split_into_markdown_sections(self, text: str) -> List[tuple]:
         """
-        Split text into sections based on Wikipedia cleaned format.
+        Split markdown text into sections based on headings.
+
+        Supports # (H1), ## (H2), ### (H3), etc.
 
         Format:
-            ================================================================================
-            Section Title
-            ================================================================================
+            # Main Heading
+            Content here...
 
-            Section content...
+            ## Subheading
+            More content...
 
         Returns:
             List of (section_title, section_text) tuples
         """
         sections = []
         lines = text.split("\n")
-        i = 0
 
-        while i < len(lines):
-            line = lines[i]
+        current_title = "Introduction"
+        current_content = []
 
-            # Check if this is a section marker (=== line)
-            if line.startswith("=" * 10):
-                # Next line should be the title
-                if i + 1 < len(lines):
-                    title = lines[i + 1].strip()
+        for line in lines:
+            # Check if line is a markdown heading
+            heading_match = re.match(r"^(#{1,6})\s+(.+)$", line)
 
-                    # Skip the title line and the closing === line
-                    i += 2
-                    if i < len(lines) and lines[i].startswith("=" * 10):
-                        i += 1  # Skip closing ===
+            if heading_match:
+                # Save previous section if it has content
+                if current_content:
+                    section_text = "\n".join(current_content).strip()
+                    if section_text:
+                        sections.append((current_title, section_text))
 
-                    # Collect content until next section or end
-                    content_lines = []
-                    while i < len(lines):
-                        if lines[i].startswith("=" * 10):
-                            # Found next section, don't increment i
-                            break
-                        # Keep ALL lines including empty ones (for paragraph breaks)
-                        content_lines.append(lines[i])
-                        i += 1
+                # Start new section
+                current_title = heading_match.group(2).strip()
+                current_content = []
+            else:
+                # Add to current section content
+                current_content.append(line)
 
-                    # Add section if it has content
-                    if content_lines:
-                        section_text = "\n".join(content_lines).strip()
-                        if section_text:
-                            sections.append((title, section_text))
-
-                    # Don't increment i here, we're already at the next section
-                    continue
-
-            i += 1
+        # Add final section
+        if current_content:
+            section_text = "\n".join(current_content).strip()
+            if section_text:
+                sections.append((current_title, section_text))
 
         return sections
 

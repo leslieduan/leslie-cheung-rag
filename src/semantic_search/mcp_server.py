@@ -48,7 +48,7 @@ if __name__ == "__main__":
 from semantic_search.orchestrator import QueryOrchestrator
 
 # Configuration
-COLLECTION_NAME = "wikipedia"
+COLLECTION_NAME = "leslie_knowledge"
 CHROMA_DB_PATH = os.path.join(os.path.dirname(__file__), "..", "..", ".chroma")
 
 # Global state
