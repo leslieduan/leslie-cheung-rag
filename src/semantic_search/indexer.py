@@ -13,7 +13,6 @@ import numpy as np
 
 from .chunker import DocumentChunker
 from .constants import (
-    DEFAULT_BATCH_SIZE,
     DEFAULT_CHROMA_DB_PATH,
     DEFAULT_COLLECTION_NAME,
     DEFAULT_MAX_WORDS,
@@ -34,25 +33,22 @@ class DocumentIndexer:
         max_words: int = DEFAULT_MAX_WORDS,
         min_words: int = DEFAULT_MIN_WORDS,
         overlap_words: int = DEFAULT_OVERLAP_WORDS,
-        batch_size: int = DEFAULT_BATCH_SIZE,
     ):
         """
         Initialize the indexer.
 
         Args:
-            embedding_provider: Provider for generating embeddings
+            embedding_provider: Provider for generating embeddings (handles batching internally)
             target_words: Target words per chunk
             max_words: Maximum words before forcing a split
             min_words: Minimum words for a valid chunk
             overlap_words: Words to overlap between consecutive chunks
-            batch_size: Batch size for embedding generation
         """
         self.embedding_provider = embedding_provider
         self.target_words = target_words
         self.max_words = max_words
         self.min_words = min_words
         self.overlap_words = overlap_words
-        self.batch_size = batch_size
         self.chunker = DocumentChunker(
             target_words=target_words,
             max_words=max_words,
@@ -146,6 +142,7 @@ class DocumentIndexer:
             )
 
             # Generate embeddings for this file
+            # Batching is handled internally by the embedding provider
             chunk_texts = [chunk.content for chunk in chunks]
             embeddings = self.embedding_provider.embed(chunk_texts, normalize=True)
 
@@ -216,9 +213,10 @@ class DocumentIndexer:
         embeddings_list = combined_embeddings.tolist()
 
         # Add to collection in batches
-        batch_size = 1000
-        for i in range(0, len(all_chunks), batch_size):
-            end_idx = min(i + batch_size, len(all_chunks))
+        # Use large batch size for ChromaDB (database writes, not embedding generation)
+        chroma_batch_size = 5000
+        for i in range(0, len(all_chunks), chroma_batch_size):
+            end_idx = min(i + chroma_batch_size, len(all_chunks))
             collection.add(
                 ids=ids[i:end_idx],
                 embeddings=embeddings_list[i:end_idx],

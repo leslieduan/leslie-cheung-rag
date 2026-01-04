@@ -6,10 +6,8 @@ Provides command-line interfaces for indexing and searching.
 
 import argparse
 import sys
-from pathlib import Path
 
 from .constants import (
-    DEFAULT_BATCH_SIZE,
     DEFAULT_CHROMA_DB_PATH,
     DEFAULT_COLLECTION_NAME,
     DEFAULT_INDEX_FILES,
@@ -80,8 +78,8 @@ def index_main():
         "-b",
         "--batch-size",
         type=int,
-        default=DEFAULT_BATCH_SIZE,
-        help=f"Batch size for encoding (default: {DEFAULT_BATCH_SIZE})",
+        default=32,
+        help="Batch size for embedding generation (default: 32, controls GPU/CPU memory usage)",
     )
 
     args = parser.parse_args()
@@ -131,8 +129,8 @@ def index_main():
             }
         )
 
-    # Create default embedding provider
-    embedding_provider = SentenceTransformerProvider()
+    # Create default embedding provider with batch size
+    embedding_provider = SentenceTransformerProvider(batch_size=args.batch_size)
 
     # Create indexer with embedding provider
     indexer = DocumentIndexer(
@@ -141,7 +139,6 @@ def index_main():
         max_words=args.max_words,
         min_words=args.min_words,
         overlap_words=args.overlap_words,
-        batch_size=args.batch_size,
     )
 
     try:
