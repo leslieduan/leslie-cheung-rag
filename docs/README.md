@@ -83,7 +83,6 @@ DEFAULT_TARGET_WORDS = 400
 DEFAULT_MAX_WORDS = 600
 DEFAULT_MIN_WORDS = 50
 DEFAULT_OVERLAP_WORDS = 50
-DEFAULT_BATCH_SIZE = 1000
 
 DEFAULT_INDEX_FILES = {
     "files": [
@@ -93,6 +92,10 @@ DEFAULT_INDEX_FILES = {
 }
 ```
 
+**Note**: Batch sizes are configured per embedding provider (not in constants):
+- `SentenceTransformerProvider(batch_size=32)` - Default for local models
+- `OpenAIEmbeddingProvider(batch_size=100)` - Default for API models
+
 ## Python API
 
 ### Indexing
@@ -101,7 +104,8 @@ DEFAULT_INDEX_FILES = {
 from semantic_search import DocumentIndexer, SentenceTransformerProvider
 from semantic_search.constants import DEFAULT_INDEX_FILES
 
-provider = SentenceTransformerProvider()
+# Create provider with optional batch_size for memory control
+provider = SentenceTransformerProvider(batch_size=32)  # Default is 32
 
 indexer = DocumentIndexer(
     embedding_provider=provider,
@@ -158,11 +162,12 @@ print(orchestrator.format_results(result["query"], result["results"]))
 from semantic_search import SentenceTransformerProvider, SentenceTransformerModels
 
 # Default (384 dims, fast)
-provider = SentenceTransformerProvider()
+provider = SentenceTransformerProvider(batch_size=32)  # Default is 32
 
 # Best quality (1024 dims)
 provider = SentenceTransformerProvider(
-    model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5
+    model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5,
+    batch_size=16  # Smaller batch for larger models
 )
 ```
 
@@ -172,7 +177,8 @@ from semantic_search import OpenAIEmbeddingProvider
 
 provider = OpenAIEmbeddingProvider(
     model_name="text-embedding-3-small",
-    api_key="sk-..."
+    api_key="sk-...",
+    batch_size=100  # Default is 100, can handle larger batches
 )
 ```
 

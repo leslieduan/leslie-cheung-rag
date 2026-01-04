@@ -148,7 +148,7 @@ semantic-index --words 400 --overlap-words 50   # Custom chunking parameters
 - `--max-words` - Maximum words before forcing split (default: 600)
 - `--min-words` - Minimum words for valid chunk (default: 50)
 - `--overlap-words` - Words to overlap between chunks (default: 50)
-- `--batch-size, -b` - Embedding batch size (default: 1000)
+- `--batch-size, -b` - Embedding batch size for GPU/CPU memory control (default: 32)
 - `--collection, -c` - Collection name (default: leslie_knowledge)
 - `--chroma-db` - ChromaDB path (default: .chroma)
 - `--append, -a` - Append to existing collection (default: overwrite)
@@ -214,13 +214,15 @@ from semantic_search import (
 
 # Option 1: Use BGE-large for best quality (1024 dimensions)
 provider = SentenceTransformerProvider(
-    model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5
+    model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5,
+    batch_size=16  # Smaller batch for larger models to control GPU/CPU memory
 )
 
 # Option 2: Use OpenAI embeddings (1536 or 3072 dimensions)
 # provider = OpenAIEmbeddingProvider(
 #     model_name="text-embedding-3-small",
-#     api_key="sk-..."
+#     api_key="sk-...",
+#     batch_size=100  # OpenAI can handle larger batches
 # )
 
 # Index with chosen provider
@@ -229,8 +231,7 @@ indexer = DocumentIndexer(
     target_words=400,
     max_words=600,
     min_words=50,
-    overlap_words=50,
-    batch_size=16  # Smaller batch for larger models
+    overlap_words=50
 )
 
 # Using default files from constants
@@ -313,10 +314,7 @@ DEFAULT_CHROMA_DB_PATH = ".chroma"
 DEFAULT_TARGET_WORDS = 400
 DEFAULT_MAX_WORDS = 600
 DEFAULT_MIN_WORDS = 50
-DEFAULT_OVERLAP_WORDS = 50
-
-# Embedding defaults
-DEFAULT_BATCH_SIZE = 1000
+DEFAULT_OVERLAP_WORDS = 50  # Words to overlap between consecutive chunks
 
 # Default files configuration
 DEFAULT_INDEX_FILES = {
@@ -334,6 +332,10 @@ DEFAULT_INDEX_FILES = {
     ]
 }
 ```
+
+**Note**: Batch sizes are now configured per embedding provider:
+- `SentenceTransformerProvider(batch_size=32)` - Default for local models
+- `OpenAIEmbeddingProvider(batch_size=100)` - Default for API models
 
 Change these values in one place to affect the entire system.
 
