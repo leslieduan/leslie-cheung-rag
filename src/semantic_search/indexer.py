@@ -62,6 +62,7 @@ class DocumentIndexer:
         collection_name: str = DEFAULT_COLLECTION_NAME,
         chroma_db_path: str = DEFAULT_CHROMA_DB_PATH,
         append: bool = False,
+        verbose: bool = True,
     ) -> Dict:
         """
         Index one or multiple documents: read, chunk, embed, and save to ChromaDB.
@@ -75,6 +76,7 @@ class DocumentIndexer:
             chroma_db_path: Directory path where ChromaDB stores data
             append: If True, append files to existing collection;
                    If False, overwrite collection (delete old, create new)
+            verbose: If True, print progress information
 
         Returns:
             Dictionary with indexing statistics
@@ -105,10 +107,11 @@ class DocumentIndexer:
 
         # Show summary
         num_files = len(files)
-        print(f"\n📚 Indexing {num_files} file{'s' if num_files > 1 else ''}")
-        print(f"   Collection: {collection_name}")
-        print(f"   Mode: {'Append' if append else 'Overwrite'}")
-        print("=" * 60)
+        if verbose:
+            print(f"\n📚 Indexing {num_files} file{'s' if num_files > 1 else ''}")
+            print(f"   Collection: {collection_name}")
+            print(f"   Mode: {'Append' if append else 'Overwrite'}")
+            print("=" * 60)
 
         # Process each file, generate chunks and embeddings for all files
         for idx, file_info in enumerate(files):
@@ -116,12 +119,14 @@ class DocumentIndexer:
             file_source_type = file_info["source_type"]
             file_source_url = file_info.get("source_url")  # Optional
 
-            if num_files > 1:
-                print(
-                    f"\n[{idx + 1}/{num_files}] {os.path.basename(file_path)}", end=""
-                )
-            else:
-                print(f"\nProcessing: {os.path.basename(file_path)}")
+            if verbose:
+                if num_files > 1:
+                    print(
+                        f"\n[{idx + 1}/{num_files}] {os.path.basename(file_path)}",
+                        end="",
+                    )
+                else:
+                    print(f"\nProcessing: {os.path.basename(file_path)}")
 
             # Read and chunk this file
             source_filename = os.path.basename(file_path)
@@ -152,18 +157,20 @@ class DocumentIndexer:
             total_chunks += len(chunks)
             total_words += word_count
 
-            if num_files > 1:
-                print(f" → {word_count:,} words, {len(chunks)} chunks ✓")
-            else:
-                print(f"   Words: {word_count:,}")
-                print(f"   Chunks: {len(chunks)}")
-                print(f"   Embeddings: {embeddings.shape}")
+            if verbose:
+                if num_files > 1:
+                    print(f" → {word_count:,} words, {len(chunks)} chunks ✓")
+                else:
+                    print(f"   Words: {word_count:,}")
+                    print(f"   Chunks: {len(chunks)}")
+                    print(f"   Embeddings: {embeddings.shape}")
 
         # Combine all embeddings
         combined_embeddings = np.vstack(all_embeddings)
 
         # Initialize ChromaDB
-        print(f"\n💾 Saving to ChromaDB...")
+        if verbose:
+            print(f"\n💾 Saving to ChromaDB...")
         client = chromadb.PersistentClient(path=chroma_db_path)
 
         # Handle collection: append vs overwrite
@@ -172,9 +179,10 @@ class DocumentIndexer:
             try:
                 collection = client.get_collection(name=collection_name)
                 existing_count = collection.count()
-                print(
-                    f"   Appending to existing collection ({existing_count} existing chunks)"
-                )
+                if verbose:
+                    print(
+                        f"   Appending to existing collection ({existing_count} existing chunks)"
+                    )
             except:
                 # Collection doesn't exist, create new
                 collection = client.create_collection(
@@ -186,12 +194,14 @@ class DocumentIndexer:
                         "description": "Multi-source RAG collection",
                     },
                 )
-                print(f"   Created new collection")
+                if verbose:
+                    print(f"   Created new collection")
         else:
             # Overwrite mode: delete old and create new
             try:
                 client.delete_collection(name=collection_name)
-                print(f"   Deleted old collection '{collection_name}'")
+                if verbose:
+                    print(f"   Deleted old collection '{collection_name}'")
             except:
                 pass  # Collection didn't exist
 
@@ -204,7 +214,8 @@ class DocumentIndexer:
                     "description": "Multi-source RAG collection",
                 },
             )
-            print(f"   Created new collection '{collection_name}'")
+            if verbose:
+                print(f"   Created new collection '{collection_name}'")
 
         # Prepare data for ChromaDB
         ids = [chunk.chunk_id for chunk in all_chunks]
@@ -224,17 +235,18 @@ class DocumentIndexer:
                 metadatas=metadatas[i:end_idx],
             )
 
-        print(f"   ✓ Saved {total_chunks} chunks to ChromaDB")
+        if verbose:
+            print(f"   ✓ Saved {total_chunks} chunks to ChromaDB")
 
-        # Summary
-        print("\n" + "=" * 60)
-        print("✅ Indexing complete!")
-        print(f"   Files: {num_files}")
-        print(f"   Total chunks: {total_chunks}")
-        print(f"   Total words: {total_words:,}")
-        print(f"   Collection: {collection_name}")
-        print(f"   ChromaDB: {chroma_db_path}")
-        print("=" * 60)
+            # Summary
+            print("\n" + "=" * 60)
+            print("✅ Indexing complete!")
+            print(f"   Files: {num_files}")
+            print(f"   Total chunks: {total_chunks}")
+            print(f"   Total words: {total_words:,}")
+            print(f"   Collection: {collection_name}")
+            print(f"   ChromaDB: {chroma_db_path}")
+            print("=" * 60)
 
         return {
             "num_files": num_files,
