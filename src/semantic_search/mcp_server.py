@@ -108,7 +108,9 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         try:
             # Use the QueryOrchestrator to execute the search
-            search_result = orchestrator.query(query, top_k=int(top_k))
+            search_result = orchestrator.query(
+                query, top_k=int(top_k), enable_reranking=True
+            )
 
             # Extract results from orchestrator response
             results = search_result["results"]

@@ -1,6 +1,6 @@
 # Leslie Cheung RAG System
 
-A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikipedia + biography PDFs). Features structure-based markdown chunking with overlap, pluggable embedding providers, and MCP server integration for agentic workflows.
+A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikipedia + biography PDFs). Features structure-based markdown chunking with overlap, pluggable embedding providers, cross-encoder reranking for better precision, and MCP server integration for agentic workflows.
 
 ## Features
 
@@ -8,6 +8,7 @@ A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikip
 - 📚 **Multi-Source RAG** - Combines Wikipedia articles and PDF books in a single searchable collection
 - 🔍 **Natural Language Search** - Query content conversationally with semantic similarity
 - 🎯 **Pluggable Embedding Models** - Swap between SentenceTransformers, OpenAI, or custom providers
+- ⚡ **Cross-Encoder Reranking** - Improves precision with MS MARCO models (enabled by default)
 - 📐 **Multiple Dimensions** - Support from 384-dim (fast) to 3072-dim (best quality)
 - 🚀 **Fast Installation** - Uses uv for 10-100x faster package installation
 - 🤖 **MCP Server** - Integrates with Claude Desktop for agentic RAG
@@ -112,10 +113,14 @@ This README provides a quick start guide and overview. For comprehensive documen
 ├── src/semantic_search/      # Core library
 │   ├── __init__.py
 │   ├── constants.py          # Single source of truth for defaults
-│   ├── embeddings.py         # Embedding providers (SentenceTransformer, OpenAI)
+│   ├── models/               # Model providers
+│   │   ├── __init__.py
+│   │   ├── embeddings.py     # Embedding providers (SentenceTransformer, OpenAI)
+│   │   └── rerankings.py     # Reranking providers (Cross-encoders)
 │   ├── chunker.py            # Structure-based markdown chunking
 │   ├── indexer.py            # Multi-source document indexing
 │   ├── searcher.py           # Semantic search
+│   ├── reranking.py          # Reranking logic
 │   ├── orchestrator.py       # Query orchestration layer
 │   ├── mcp_server.py         # MCP server for Claude Desktop
 │   └── cli.py                # CLI commands
@@ -177,31 +182,46 @@ semantic-index --words 400 --overlap-words 50   # Custom chunking parameters
 ```bash
 semantic-search                                        # Search default collection
 semantic-search --top-k 10                             # Return more results
+semantic-search --disable-reranking                    # Disable cross-encoder reranking
 semantic-search --collection my_docs --chroma-db .db   # Search specific collection
 ```
 
+**Options:**
+
+- `--top-k, -k` - Number of results to return (default: 5)
+- `--disable-reranking` - Disable cross-encoder reranking (enabled by default)
+- `--collection, -c` - Collection name (default: leslie_knowledge)
+- `--chroma-db` - ChromaDB path (default: .chroma)
+
 ## Python API
 
-### Basic Usage (Default Model)
+### Basic Usage
 
 ```python
 from semantic_search import QueryOrchestrator
 
-# Create orchestrator (uses default all-MiniLM-L6-v2 model)
+# Create orchestrator
+# Embedding model is automatically loaded from ChromaDB metadata
+# (matches the model used during indexing)
 orchestrator = QueryOrchestrator(
     collection_name="leslie_knowledge",
     chroma_db_path=".chroma"
 )
 orchestrator.load()
 
-# Search
+# Search with reranking (enabled by default)
 result = orchestrator.query("Who is Leslie Cheung?", top_k=5)
 
 # Display results
 print(orchestrator.format_results(result["query"], result["results"]))
+
+# Disable reranking if needed
+result = orchestrator.query("Who is Leslie Cheung?", top_k=5, enable_reranking=False)
 ```
 
 ### Using Different Embedding Models
+
+**Important**: The embedding model is set once during indexing and stored in ChromaDB metadata. The orchestrator automatically loads this model during search to ensure consistency. To use a different embedding model, you must re-index your documents.
 
 ```python
 from semantic_search import (
@@ -225,7 +245,7 @@ provider = SentenceTransformerProvider(
 #     batch_size=100  # OpenAI can handle larger batches
 # )
 
-# Index with chosen provider
+# Index with chosen provider - model is saved to ChromaDB metadata
 indexer = DocumentIndexer(
     embedding_provider=provider,
     target_words=400,
@@ -243,13 +263,13 @@ indexer.index_document(
     chroma_db_path=".chroma"
 )
 
-# Search with same provider
+# Search - embedding model is automatically loaded from ChromaDB metadata
+# No need to specify embedding_provider!
 orchestrator = QueryOrchestrator(
     collection_name="leslie_knowledge",
-    chroma_db_path=".chroma",
-    embedding_provider=provider
+    chroma_db_path=".chroma"
 )
-orchestrator.load()
+orchestrator.load()  # This loads BGE-large automatically
 results = orchestrator.query("Who is Leslie Cheung?", top_k=5)
 ```
 
@@ -275,6 +295,72 @@ info = SentenceTransformerModels.get_info(
 )
 print(f"Dimensions: {info['dims']}, Quality: {info['quality']}")
 ```
+
+### Using Different Reranking Models
+
+Reranking improves search precision by using cross-encoder models to re-score the initial results. By default, the system uses `MS_MARCO_ELECTRA_BASE` for best quality.
+
+```python
+from semantic_search import (
+    QueryOrchestrator,
+    SentenceTransformerRerankingProvider,
+    CrossEncoderModels,
+)
+
+# Option 1: Use default reranking (ELECTRA - best quality)
+orchestrator = QueryOrchestrator(
+    collection_name="leslie_knowledge",
+    chroma_db_path=".chroma"
+)
+orchestrator.load()
+
+# Option 2: Use faster reranking model
+reranking_provider = SentenceTransformerRerankingProvider(
+    model_name=CrossEncoderModels.MS_MARCO_MINILM_L6_V2,  # Faster, still good quality
+    batch_size=32
+)
+
+orchestrator = QueryOrchestrator(
+    collection_name="leslie_knowledge",
+    chroma_db_path=".chroma",
+    reranking_provider=reranking_provider
+)
+orchestrator.load()
+
+# Search with reranking
+result = orchestrator.query(
+    "Who is Leslie Cheung?",
+    top_k=5,
+    enable_reranking=True,
+    rerank_multiplier=5  # Fetch 5x more candidates before reranking
+)
+```
+
+**Available Cross-Encoder Models:**
+
+```python
+from semantic_search import CrossEncoderModels
+
+# Fast models
+CrossEncoderModels.MS_MARCO_MINILM_L2_V2   # 2 layers, fastest
+CrossEncoderModels.MS_MARCO_MINILM_L4_V2   # 4 layers, fast
+CrossEncoderModels.MS_MARCO_MINILM_L6_V2   # 6 layers, balanced
+
+# High-quality models
+CrossEncoderModels.MS_MARCO_MINILM_L12_V2  # 12 layers, very good
+CrossEncoderModels.MS_MARCO_ELECTRA_BASE   # Best quality (default)
+
+# Multilingual
+CrossEncoderModels.MMARCO_MINILM_L12_V2    # Multilingual support
+```
+
+**Reranking Parameters:**
+
+- `enable_reranking`: Enable/disable reranking (default: `True`)
+- `rerank_multiplier`: How many initial candidates to fetch (default: `5`)
+  - Initial fetch = `top_k * rerank_multiplier`
+  - Example: `top_k=5, rerank_multiplier=5` → fetches 25 candidates, reranks to top 5
+  - Higher values give more candidates but increase computation time
 
 ## MCP Server (Claude Desktop Integration)
 
@@ -334,6 +420,7 @@ DEFAULT_INDEX_FILES = {
 ```
 
 **Note**: Batch sizes are now configured per embedding provider:
+
 - `SentenceTransformerProvider(batch_size=32)` - Default for local models
 - `OpenAIEmbeddingProvider(batch_size=100)` - Default for API models
 
@@ -341,7 +428,7 @@ Change these values in one place to affect the entire system.
 
 ## Requirements
 
-- Python 3.9+
+- Python 3.10+
 - **Core Dependencies:**
   - numpy (vector operations)
   - chromadb (vector database with HNSW indexing)

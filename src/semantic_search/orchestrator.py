@@ -188,11 +188,19 @@ class QueryOrchestrator:
             # Default to semantic
             results = self._semantic_search(user_query, initial_top_k, filters)
 
+        print(
+            f"Retrieved {len(results)} results using '{strategy}' strategy before reranking."
+        )
+
         # Apply reranking if enabled
         reranking_used = False
         if enable_reranking and self.reranker and results:
             results = self._rerank_results(user_query, results, top_k=top_k)
             reranking_used = True
+
+        print(
+            f"Retrieved {len(results)} results using '{strategy}' strategy after reranking."
+        )
 
         # Return structured response
         return {
