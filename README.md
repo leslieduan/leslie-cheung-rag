@@ -302,7 +302,7 @@ print(f"Dimensions: {info['dims']}, Quality: {info['quality']}")
 
 ### Using Different Reranking Models
 
-Reranking improves search precision by using cross-encoder models to re-score the initial results. By default, the system uses `MS_MARCO_ELECTRA_BASE` for best quality.
+Reranking improves search precision by using cross-encoder models to re-score the initial results. By default, the system uses `MS_MARCO_MINILM_L12_V2` for best quality.
 
 ```python
 from semantic_search import (
@@ -352,7 +352,6 @@ CrossEncoderModels.MS_MARCO_MINILM_L6_V2   # 6 layers, balanced
 
 # High-quality models
 CrossEncoderModels.MS_MARCO_MINILM_L12_V2  # 12 layers, very good
-CrossEncoderModels.MS_MARCO_ELECTRA_BASE   # Best quality (default)
 
 # Multilingual
 CrossEncoderModels.MMARCO_MINILM_L12_V2    # Multilingual support

@@ -113,7 +113,7 @@ class QueryOrchestrator:
             # Use factory function with default ELECTRA model (best quality)
             self.reranking_provider = create_reranking_provider(
                 "sentencetransformer",
-                model_name=CrossEncoderModels.MS_MARCO_ELECTRA_BASE,
+                model_name=CrossEncoderModels.MS_MARCO_MINILM_L12_V2,
             )
 
         # Initialize searcher and reranker
