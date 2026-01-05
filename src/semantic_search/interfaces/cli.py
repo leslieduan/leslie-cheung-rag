@@ -7,7 +7,7 @@ Provides command-line interfaces for indexing and searching.
 import argparse
 import sys
 
-from .constants import (
+from semantic_search.constants import (
     DEFAULT_CHROMA_DB_PATH,
     DEFAULT_COLLECTION_NAME,
     DEFAULT_INDEX_FILES,
@@ -16,9 +16,9 @@ from .constants import (
     DEFAULT_OVERLAP_WORDS,
     DEFAULT_TARGET_WORDS,
 )
-from .indexer import DocumentIndexer
-from .models.embeddings import SentenceTransformerProvider
-from .orchestrator import QueryOrchestrator
+from semantic_search.core.indexer import DocumentIndexer
+from semantic_search.core.orchestrator import QueryOrchestrator
+from semantic_search.models.embeddings import SentenceTransformerProvider
 
 
 def index_main():

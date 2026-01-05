@@ -31,7 +31,7 @@ Typical workflow:
 
 from typing import Dict, List, Optional, Tuple
 
-from .models.rerankings import RerankingProvider
+from semantic_search.models.rerankings import RerankingProvider
 
 
 class Reranker:

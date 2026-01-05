@@ -11,8 +11,7 @@ from typing import Dict
 import chromadb
 import numpy as np
 
-from .chunker import DocumentChunker
-from .constants import (
+from semantic_search.constants import (
     DEFAULT_CHROMA_DB_PATH,
     DEFAULT_COLLECTION_NAME,
     DEFAULT_MAX_WORDS,
@@ -20,7 +19,8 @@ from .constants import (
     DEFAULT_OVERLAP_WORDS,
     DEFAULT_TARGET_WORDS,
 )
-from .models.embeddings import EmbeddingProvider
+from semantic_search.core.chunker import DocumentChunker
+from semantic_search.models.embeddings import EmbeddingProvider
 
 
 class DocumentIndexer:

@@ -9,49 +9,39 @@ Usage:
     uv pip install mcp
 
     # Run the server
-    python -m semantic_search.mcp_server
+    python -m semantic_search.interfaces.mcp_server
 
     # Configure in Claude Desktop or other MCP client
 """
 
 import os
-import sys
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-# Add src directory to path if running as script, this is to enable imports work. When run via script, __package__ is None,
-# and sys.path points to the path ("src/semantic_search") in the command line like "python src/semantic_search/mcp_server.py". in this case, import may fail,
-# as you may expect to import from "semantic_search", but you are actually in "semantic_search" folder. so we need to add the parent folder of
-# "semantic_search" (i.e., "src") to sys.path as below.
-# but if we run via "python -m semantic_search.mcp_server", then __package__ is "semantic_search", and sys.path already contains "src", so no need to add again.
-# this is the reason why run via "-m" like "python -m semantic.mcp_server"  as module is preferred. But below code makes it work in both ways. to enable run via module,
-# 'uv pip install -e ".[mcp]"' is needed to install our own current project and mcp extra dependencies dfined in pyproject.toml.
-"""
-uv pip install -e ".[mcp]" did two things:
-
-  1. Installed your package in "editable" mode (-e)
-    - Python can now import semantic_search from anywhere
-    - Changes to your source code are immediately reflected (no reinstall needed)
-  2. Installed MCP dependencies ([mcp])
-    - Installed the mcp package needed for the server
-
-  Now both ways work:
-
-  As module: python -m semantic_search.mcp_server
-  As script: python src/semantic_search/mcp_server.py
-"""
-if __name__ == "__main__":
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
 from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
-from semantic_search.orchestrator import QueryOrchestrator
+from semantic_search.core.orchestrator import QueryOrchestrator
+
+# Installation and setup:
+# Run 'uv pip install -e ".[mcp]"' which does two things:
+#
+#   1. Installed your package in "editable" mode (-e)
+#      - Python can now import semantic_search from anywhere
+#      - Changes to your source code are immediately reflected (no reinstall needed)
+#   2. Installed MCP dependencies ([mcp])
+#      - Installed the mcp package needed for the server
+#
+# This file uses absolute imports and can be run either way:
+#   ✓ python -m semantic_search.interfaces.mcp_server (recommended)
+#   ✓ python src/semantic_search/interfaces/mcp_server.py (also works)
+
 
 # Configuration
 COLLECTION_NAME = DEFAULT_COLLECTION_NAME
+# Construct path to ChromaDB from src/semantic_search/interfaces/ -> project_root/.chroma
 CHROMA_DB_PATH = os.path.join(
-    os.path.dirname(__file__), "..", "..", DEFAULT_CHROMA_DB_PATH
+    os.path.dirname(__file__), "..", "..", "..", DEFAULT_CHROMA_DB_PATH
 )
 
 # Global state

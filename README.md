@@ -111,19 +111,23 @@ This README provides a quick start guide and overview. For comprehensive documen
 ```text
 .
 ├── src/semantic_search/      # Core library
-│   ├── __init__.py
+│   ├── __init__.py           # Package exports
 │   ├── constants.py          # Single source of truth for defaults
 │   ├── models/               # Model providers
 │   │   ├── __init__.py
 │   │   ├── embeddings.py     # Embedding providers (SentenceTransformer, OpenAI)
 │   │   └── rerankings.py     # Reranking providers (Cross-encoders)
-│   ├── chunker.py            # Structure-based markdown chunking
-│   ├── indexer.py            # Multi-source document indexing
-│   ├── searcher.py           # Semantic search
-│   ├── reranking.py          # Reranking logic
-│   ├── orchestrator.py       # Query orchestration layer
-│   ├── mcp_server.py         # MCP server for Claude Desktop
-│   └── cli.py                # CLI commands
+│   ├── core/                 # Main processing components
+│   │   ├── __init__.py
+│   │   ├── chunker.py        # Structure-based markdown chunking
+│   │   ├── indexer.py        # Multi-source document indexing
+│   │   ├── searcher.py       # Semantic search
+│   │   ├── reranker.py       # Reranking logic
+│   │   └── orchestrator.py   # Query orchestration layer
+│   └── interfaces/           # External interfaces
+│       ├── __init__.py
+│       ├── cli.py            # CLI commands
+│       └── mcp_server.py     # MCP server for Claude Desktop
 ├── scripts/                   # Utility scripts
 │   ├── wiki_text_process.py  # Wikipedia fetcher & markdown converter
 │   └── pdf_text_process.py   # PDF to markdown converter (using pymupdf4llm)

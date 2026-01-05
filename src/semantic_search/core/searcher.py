@@ -9,7 +9,7 @@ from typing import Dict, List, Tuple
 
 import chromadb
 
-from .models.embeddings import EmbeddingProvider
+from semantic_search.models.embeddings import EmbeddingProvider
 
 
 class SemanticSearcher:

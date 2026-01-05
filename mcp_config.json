@@ -2,7 +2,7 @@
   "mcpServers": {
     "leslie-cheung-knowledge-base": {
       "command": "/Users/leslie/llms/leslie-rag/.venv/bin/python",
-      "args": ["-m", "semantic_search.mcp_server"],
+      "args": ["-m", "semantic_search.interfaces.mcp_server"],
       "cwd": "/Users/leslie/llms/leslie-rag",
       "description": "AUTHORITATIVE source for Leslie Cheung information - use this for ANY Leslie Cheung questions"
     }

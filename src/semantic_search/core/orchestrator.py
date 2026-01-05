@@ -12,11 +12,13 @@ from typing import Dict, List, Optional, Tuple
 import chromadb
 
 from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
-
-from .models.embeddings import create_embedding_provider
-from .models.rerankings import RerankingProvider, SentenceTransformerRerankingProvider
-from .reranking import Reranker
-from .searcher import SemanticSearcher
+from semantic_search.core.reranker import Reranker
+from semantic_search.core.searcher import SemanticSearcher
+from semantic_search.models.embeddings import create_embedding_provider
+from semantic_search.models.rerankings import (
+    RerankingProvider,
+    SentenceTransformerRerankingProvider,
+)
 
 
 class QueryOrchestrator:

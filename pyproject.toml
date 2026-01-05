@@ -60,8 +60,8 @@ Repository = "https://github.com/yourusername/semantic-search"
 Issues = "https://github.com/yourusername/semantic-search/issues"
 
 [project.scripts]
-semantic-index = "semantic_search.cli:index_main"
-semantic-search = "semantic_search.cli:search_main"
+semantic-index = "semantic_search.interfaces.cli:index_main"
+semantic-search = "semantic_search.interfaces.cli:search_main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/semantic_search"]

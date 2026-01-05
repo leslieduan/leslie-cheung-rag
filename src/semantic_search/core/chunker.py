@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import List, Optional
 
-from .constants import (
+from semantic_search.constants import (
     DEFAULT_MAX_WORDS,
     DEFAULT_MIN_WORDS,
     DEFAULT_OVERLAP_WORDS,

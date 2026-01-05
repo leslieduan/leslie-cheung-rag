@@ -5,22 +5,22 @@ A semantic search system with pluggable embedding providers for searching throug
 documents using natural language queries.
 """
 
-from .chunker import Chunk, DocumentChunker
-from .indexer import DocumentIndexer
-from .models.embeddings import (
+from semantic_search.core.chunker import Chunk, DocumentChunker
+from semantic_search.core.indexer import DocumentIndexer
+from semantic_search.core.orchestrator import QueryOrchestrator
+from semantic_search.core.reranker import Reranker
+from semantic_search.core.searcher import SemanticSearcher
+from semantic_search.models.embeddings import (
     EmbeddingProvider,
     OpenAIEmbeddingProvider,
     SentenceTransformerModels,
     SentenceTransformerProvider,
 )
-from .models.rerankings import (
+from semantic_search.models.rerankings import (
     CrossEncoderModels,
     RerankingProvider,
     SentenceTransformerRerankingProvider,
 )
-from .orchestrator import QueryOrchestrator
-from .reranking import Reranker
-from .searcher import SemanticSearcher
 
 __version__ = "0.1.0"
 __all__ = [
