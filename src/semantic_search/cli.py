@@ -16,8 +16,8 @@ from .constants import (
     DEFAULT_OVERLAP_WORDS,
     DEFAULT_TARGET_WORDS,
 )
-from .embeddings import SentenceTransformerProvider
 from .indexer import DocumentIndexer
+from .models.embeddings import SentenceTransformerProvider
 from .orchestrator import QueryOrchestrator
 
 
@@ -188,10 +188,15 @@ def search_main():
         default=5,
         help="Number of results to return (default: 5)",
     )
+    parser.add_argument(
+        "--disable-reranking",
+        action="store_true",
+        help="Disable cross-encoder reranking (enabled by default)",
+    )
 
     args = parser.parse_args()
 
-    # Load orchestrator with default provider
+    # Load orchestrator with reranking provider
     try:
         orchestrator = QueryOrchestrator(
             collection_name=args.collection,
@@ -210,6 +215,9 @@ def search_main():
     print(f"Collection: {args.collection}")
     print(f"ChromaDB: {args.chroma_db}")
     print(f"Chunks: {metadata['num_chunks']}")
+    print(f"Reranking: {'disabled' if args.disable_reranking else 'enabled'}")
+    if not args.disable_reranking:
+        print(f"Reranking model: {metadata.get('reranker_model', 'unknown')}")
     print("=" * 60)
     print("\nEnter your query (or 'quit' to exit):\n")
 
@@ -222,12 +230,18 @@ def search_main():
                 print("\n👋 Goodbye!")
                 break
 
-            # Perform search using orchestrator
-            search_result = orchestrator.query(query, top_k=args.top_k)
+            # Perform search using orchestrator with reranking settings
+            search_result = orchestrator.query(
+                query,
+                top_k=args.top_k,
+                enable_reranking=not args.disable_reranking,
+            )
             results = search_result["results"]
 
             # Display results
             print()
+            if search_result["reranking_used"]:
+                print(f"🔄 Reranked results returned: {len(results)}")
             print(orchestrator.format_results(query, results))
             print()
 

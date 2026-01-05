@@ -9,7 +9,7 @@ from typing import Dict, List, Tuple
 
 import chromadb
 
-from .embeddings import EmbeddingProvider
+from .models.embeddings import EmbeddingProvider
 
 
 class SemanticSearcher:
@@ -60,10 +60,10 @@ class SemanticSearcher:
             )
 
         if verbose:
+            indexed_model = self.collection.metadata.get("model", "unknown")
             print(f"📚 Loaded ChromaDB collection: {self.collection_name}")
             print(f"   Chunks: {self.collection.count()}")
-            print(f"   Model: {self.collection.metadata.get('model', 'unknown')}")
-            print(f"   Using: {self.embedding_provider.get_model_name()}")
+            print(f"   Embedding model: {indexed_model}")
             print()
 
     def get_metadata(self) -> Dict:

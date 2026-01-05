@@ -6,14 +6,20 @@ documents using natural language queries.
 """
 
 from .chunker import Chunk, DocumentChunker
-from .embeddings import (
+from .indexer import DocumentIndexer
+from .models.embeddings import (
     EmbeddingProvider,
     OpenAIEmbeddingProvider,
     SentenceTransformerModels,
     SentenceTransformerProvider,
 )
-from .indexer import DocumentIndexer
+from .models.rerankings import (
+    CrossEncoderModels,
+    RerankingProvider,
+    SentenceTransformerRerankingProvider,
+)
 from .orchestrator import QueryOrchestrator
+from .reranking import Reranker
 from .searcher import SemanticSearcher
 
 __version__ = "0.1.0"
@@ -28,4 +34,10 @@ __all__ = [
     "SentenceTransformerProvider",
     "SentenceTransformerModels",
     "OpenAIEmbeddingProvider",
+    # Reranking providers
+    "RerankingProvider",
+    "SentenceTransformerRerankingProvider",
+    "CrossEncoderModels",
+    # Reranker (used internally by QueryOrchestrator)
+    "Reranker",
 ]

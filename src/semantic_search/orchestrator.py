@@ -6,11 +6,16 @@ Serves as the business logic layer between presentation (MCP server, CLI, API)
 and data access (searchers, indexes).
 """
 
+import os
 from typing import Dict, List, Optional, Tuple
+
+import chromadb
 
 from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
 
-from .embeddings import EmbeddingProvider, SentenceTransformerProvider
+from .models.embeddings import create_embedding_provider
+from .models.rerankings import RerankingProvider, SentenceTransformerRerankingProvider
+from .reranking import Reranker
 from .searcher import SemanticSearcher
 
 
@@ -23,13 +28,15 @@ class QueryOrchestrator:
     interface (MCP server, CLI, REST API, etc.).
     """
 
+    # TODOS: investigate what should be in orchestrator, currently it only handle queries.
+
     # TODOS: Low priority! currently, only can query one collection at a time. Future versions could support multi-collection queries with ranking across collections. But this is a very rare use case though.
     # For most cases, it is always better to put different data sources into one single collection and distinguish them with metadata fields.
     def __init__(
         self,
         collection_name: str = DEFAULT_COLLECTION_NAME,
         chroma_db_path: str = DEFAULT_CHROMA_DB_PATH,
-        embedding_provider: Optional[EmbeddingProvider] = None,
+        reranking_provider: Optional[RerankingProvider] = None,
     ):
         """
         Initialize the orchestrator.
@@ -37,35 +44,80 @@ class QueryOrchestrator:
         Args:
             collection_name: Name of the ChromaDB collection
             chroma_db_path: Directory path where ChromaDB stores data
-            embedding_provider: Embedding provider to use for both indexing
-                              and searching. If None, defaults to
-                              SentenceTransformerProvider with all-MiniLM-L6-v2.
+            reranking_provider: Optional reranking provider using cross-encoders
+                              for improved precision. If None, defaults to
+                              SentenceTransformerRerankingProvider.
+
+        Note:
+            The embedding model is automatically loaded from the collection metadata.
+            This ensures the search model always matches the model used during indexing.
+            To use a different embedding model, you must re-index the documents.
         """
         self.collection_name = collection_name
         self.chroma_db_path = chroma_db_path
+        self.reranking_provider = reranking_provider
 
-        # Default to SentenceTransformer for backward compatibility
-        if embedding_provider is None:
-            embedding_provider = SentenceTransformerProvider()
-
-        self.embedding_provider = embedding_provider
-
-        # Initialize retrieval components with dependency injection
-        self.semantic_searcher = SemanticSearcher(
-            collection_name, chroma_db_path, embedding_provider
-        )
-
-        # Future: Add other searchers
-        # self.keyword_searcher = KeywordSearcher(...)
-        # self.hybrid_searcher = HybridSearcher(...)
+        # Will be initialized in load()
+        self.embedding_provider = None
+        self.semantic_searcher = None
+        self.reranker = None
 
     def load(self, verbose: bool = True) -> None:
         """
         Load all searchers and models.
 
+        Automatically loads the embedding model from collection metadata,
+        ensuring search always uses the same model as indexing.
+
         Args:
             verbose: Whether to print loading info
         """
+        # Check if ChromaDB directory exists
+        if not os.path.exists(self.chroma_db_path):
+            raise FileNotFoundError(
+                f"ChromaDB directory '{self.chroma_db_path}' not found. Run indexing first."
+            )
+
+        # Load ChromaDB client and get collection metadata
+        client = chromadb.PersistentClient(path=self.chroma_db_path)
+        try:
+            collection = client.get_collection(name=self.collection_name)
+        except Exception as e:
+            raise ValueError(
+                f"Collection '{self.collection_name}' not found in {self.chroma_db_path}. "
+                f"Run indexing first. Error: {e}"
+            )
+
+        # Get embedding model from collection metadata
+        indexed_model = collection.metadata.get("model")
+        if not indexed_model:
+            raise ValueError(
+                f"Collection '{self.collection_name}' does not have embedding model metadata.\n"
+                f"This collection may have been created with an older version.\n"
+                f"Please re-index to store model metadata."
+            )
+
+        # Create embedding provider from indexed model
+        self.embedding_provider = create_embedding_provider(
+            "sentencetransformer", model_name=indexed_model
+        )
+
+        if verbose:
+            print(f"📊 Embedding model (from index): {indexed_model}")
+
+        # Initialize reranking provider
+        if self.reranking_provider is not None:
+            self.reranking_provider = self.reranking_provider
+        else:
+            self.reranking_provider = SentenceTransformerRerankingProvider()
+
+        # Initialize searcher and reranker
+        self.semantic_searcher = SemanticSearcher(
+            self.collection_name, self.chroma_db_path, self.embedding_provider
+        )
+        self.reranker = Reranker(self.reranking_provider)
+
+        # Load the searcher
         self.semantic_searcher.load(verbose=verbose)
 
         # Future: Load other searchers
@@ -77,6 +129,8 @@ class QueryOrchestrator:
         top_k: int = 5,
         filters: Optional[Dict] = None,
         strategy: str = "semantic",
+        enable_reranking: Optional[bool] = True,
+        rerank_multiplier: int = 5,
     ) -> Dict:
         """
         Execute a search query using the orchestration layer.
@@ -85,13 +139,20 @@ class QueryOrchestrator:
         1. Query understanding (future: classification, filter extraction)
         2. Retrieval strategy selection
         3. Search execution
-        4. Post-processing and formatting
+        4. Reranking (if enabled and reranking_provider is available)
+        5. Post-processing and formatting
 
         Args:
             user_query: The search query
-            top_k: Number of results to return
+            top_k: Number of results to return after reranking
             filters: Optional metadata filters (future use)
             strategy: Retrieval strategy ("semantic", "keyword", "hybrid")
+            enable_reranking: Whether to rerank results. If None, defaults to True
+                            when reranking_provider is available, False otherwise.
+            rerank_multiplier: How many initial results to fetch before reranking.
+                             Initial fetch = top_k * rerank_multiplier. Default: 10.
+                             Higher values provide more candidates for reranking but
+                             increase computation time.
 
         Returns:
             Dictionary with:
@@ -99,6 +160,7 @@ class QueryOrchestrator:
                 - query: Original query
                 - query_type: Type of query executed
                 - top_k: Number of results returned
+                - reranking_used: Whether reranking was applied
                 - metadata: Additional metadata about the search
         """
         # Future: Query understanding
@@ -109,17 +171,28 @@ class QueryOrchestrator:
         # For now, use simple semantic search
         query_type = "semantic"
 
+        # Determine how many initial results to fetch
+        initial_top_k = top_k
+        if enable_reranking and self.reranker:
+            initial_top_k = top_k * rerank_multiplier
+
         # Execute retrieval based on strategy
         if strategy == "semantic":
-            results = self._semantic_search(user_query, top_k, filters)
+            results = self._semantic_search(user_query, initial_top_k, filters)
         # Future: Add other strategies
         # elif strategy == "keyword":
-        #     results = self._keyword_search(user_query, top_k, filters)
+        #     results = self._keyword_search(user_query, initial_top_k, filters)
         # elif strategy == "hybrid":
-        #     results = self._hybrid_search(user_query, top_k, filters)
+        #     results = self._hybrid_search(user_query, initial_top_k, filters)
         else:
             # Default to semantic
-            results = self._semantic_search(user_query, top_k, filters)
+            results = self._semantic_search(user_query, initial_top_k, filters)
+
+        # Apply reranking if enabled
+        reranking_used = False
+        if enable_reranking and self.reranker and results:
+            results = self._rerank_results(user_query, results, top_k=top_k)
+            reranking_used = True
 
         # Return structured response
         return {
@@ -128,9 +201,29 @@ class QueryOrchestrator:
             "query_type": query_type,
             "top_k": len(results),
             "strategy": strategy,
+            "reranking_used": reranking_used,
             "filters_applied": filters or {},
             "metadata": self._get_search_metadata(),
         }
+
+    def _rerank_results(
+        self, query: str, results: List[Tuple[Dict, float]], top_k: int
+    ) -> List[Tuple[Dict, float]]:
+        """
+        Rerank search results using the reranking provider.
+
+        Args:
+            query: The search query
+            results: Initial search results as (chunk, score) tuples
+            top_k: Number of top results to return after reranking
+
+        Returns:
+            Reranked list of (chunk, score) tuples
+        """
+        if not self.reranker:
+            return results[:top_k]
+
+        return self.reranker.rerank_results(query, results, top_k=top_k)
 
     def _semantic_search(
         self, query: str, top_k: int, filters: Optional[Dict] = None
@@ -173,15 +266,25 @@ class QueryOrchestrator:
 
     def _get_search_metadata(self) -> Dict:
         """
-        Get metadata about the search index.
+        Get metadata about the search index and orchestrator configuration.
 
         Returns:
-            Dictionary with index metadata
+            Dictionary with index metadata and configuration
         """
+        metadata = {}
         try:
-            return self.semantic_searcher.get_metadata()
+            metadata = self.semantic_searcher.get_metadata()
         except RuntimeError:
-            return {}
+            pass
+
+        # Add reranker information if available
+        if self.reranker:
+            metadata["reranker_model"] = self.reranker.get_model_name()
+            metadata["reranking_available"] = True
+        else:
+            metadata["reranking_available"] = False
+
+        return metadata
 
     # Future methods for extended functionality
 

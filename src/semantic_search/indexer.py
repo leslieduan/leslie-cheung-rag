@@ -20,7 +20,7 @@ from .constants import (
     DEFAULT_OVERLAP_WORDS,
     DEFAULT_TARGET_WORDS,
 )
-from .embeddings import EmbeddingProvider
+from .models.embeddings import EmbeddingProvider
 
 
 class DocumentIndexer:
