@@ -16,8 +16,9 @@ from semantic_search.core.reranker import Reranker
 from semantic_search.core.searcher import SemanticSearcher
 from semantic_search.models.embeddings import create_embedding_provider
 from semantic_search.models.rerankings import (
+    CrossEncoderModels,
     RerankingProvider,
-    SentenceTransformerRerankingProvider,
+    create_reranking_provider,
 )
 
 
@@ -108,10 +109,12 @@ class QueryOrchestrator:
             print(f"📊 Embedding model (from index): {indexed_model}")
 
         # Initialize reranking provider
-        if self.reranking_provider is not None:
-            self.reranking_provider = self.reranking_provider
-        else:
-            self.reranking_provider = SentenceTransformerRerankingProvider()
+        if self.reranking_provider is None:
+            # Use factory function with default ELECTRA model (best quality)
+            self.reranking_provider = create_reranking_provider(
+                "sentencetransformer",
+                model_name=CrossEncoderModels.MS_MARCO_ELECTRA_BASE,
+            )
 
         # Initialize searcher and reranker
         self.semantic_searcher = SemanticSearcher(

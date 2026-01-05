@@ -18,7 +18,10 @@ from semantic_search.constants import (
 )
 from semantic_search.core.indexer import DocumentIndexer
 from semantic_search.core.orchestrator import QueryOrchestrator
-from semantic_search.models.embeddings import SentenceTransformerProvider
+from semantic_search.models.embeddings import (
+    SentenceTransformerModels,
+    create_embedding_provider,
+)
 
 
 def index_main():
@@ -130,7 +133,11 @@ def index_main():
         )
 
     # Create default embedding provider with batch size
-    embedding_provider = SentenceTransformerProvider(batch_size=args.batch_size)
+    embedding_provider = create_embedding_provider(
+        "sentencetransformer",
+        model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5,
+        batch_size=args.batch_size,
+    )
 
     # Create indexer with embedding provider
     indexer = DocumentIndexer(
