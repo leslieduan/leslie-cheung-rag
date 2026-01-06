@@ -20,8 +20,8 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
-from semantic_search.core.orchestrator import QueryOrchestrator
+from semantic_search.constants import DEFAULT_CHROMA_DB_PATH
+from semantic_search.core.orchestrator import create_query_orchestrator
 
 # Installation and setup:
 # Run 'uv pip install -e ".[mcp]"' which does two things:
@@ -37,8 +37,6 @@ from semantic_search.core.orchestrator import QueryOrchestrator
 #   ✓ python src/semantic_search/interfaces/mcp_server.py (also works)
 
 
-# Configuration
-COLLECTION_NAME = DEFAULT_COLLECTION_NAME
 # Construct path to ChromaDB from src/semantic_search/interfaces/ -> project_root/.chroma
 CHROMA_DB_PATH = os.path.join(
     os.path.dirname(__file__), "..", "..", "..", DEFAULT_CHROMA_DB_PATH
@@ -89,6 +87,8 @@ async def list_tools() -> list[Tool]:
 @app.call_tool()
 async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     """Handle tool calls."""
+    global orchestrator
+
     if name == "semantic_search":
         query = arguments.get("query")
         top_k = arguments.get("top_k", 5)
@@ -97,9 +97,20 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             return [TextContent(type="text", text="Error: query parameter is required")]
 
         try:
+            # Lazy load orchestrator on first query (not during server startup)
+            if orchestrator is None:
+                import sys
+
+                print(
+                    "Loading semantic search index on first query...", file=sys.stderr
+                )
+                orchestrator = create_query_orchestrator(db_path=CHROMA_DB_PATH)
+                orchestrator.load(verbose=False)
+                print("✓ Index loaded", file=sys.stderr)
+
             # Use the QueryOrchestrator to execute the search
             search_result = orchestrator.query(
-                query, top_k=int(top_k), enable_reranking=True
+                query, top_k=int(top_k), enable_reranking=True, verbose=False
             )
 
             # Extract results from orchestrator response
@@ -131,17 +142,15 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
 async def main():
     """Run the MCP server."""
-    global orchestrator
+    import sys
 
-    # Load search index on startup using QueryOrchestrator
-    print("Loading semantic search index...")
-    orchestrator = QueryOrchestrator(COLLECTION_NAME, CHROMA_DB_PATH)
-    orchestrator.load(verbose=False)
+    # IMPORTANT: Don't load heavy models during startup - use lazy loading instead! create_query_orchestrator runs on first query.
+    # This allows the MCP server to respond to Claude Desktop quickly,
+    # avoiding connection timeouts. Models are loaded on first query.
+    # Note: Use stderr for logging in MCP servers (stdout is reserved for JSON-RPC)
+    print("MCP server starting (models will load on first query)...", file=sys.stderr)
 
-    # Get metadata from orchestrator
-    metadata = orchestrator._get_search_metadata()
-    print(f"Loaded {metadata.get('num_chunks', 'unknown')} chunks")
-    print("MCP server ready!")
+    print("✓ MCP server ready!", file=sys.stderr)
 
     # Run server
     async with stdio_server() as (read_stream, write_stream):

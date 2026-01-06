@@ -7,9 +7,17 @@ documents using natural language queries.
 
 from semantic_search.core.chunker import Chunk, DocumentChunker
 from semantic_search.core.indexer import DocumentIndexer
-from semantic_search.core.orchestrator import QueryOrchestrator
+from semantic_search.core.orchestrator import (
+    QueryOrchestrator,
+    create_query_orchestrator,
+)
 from semantic_search.core.reranker import Reranker
 from semantic_search.core.searcher import SemanticSearcher
+from semantic_search.core.vector_repositories import (
+    ChromaDBRepository,
+    VectorRepository,
+    create_vector_repository,
+)
 from semantic_search.models.embeddings import (
     EmbeddingProvider,
     OpenAIEmbeddingProvider,
@@ -28,7 +36,12 @@ __all__ = [
     "DocumentChunker",
     "DocumentIndexer",
     "QueryOrchestrator",
+    "create_query_orchestrator",
     "SemanticSearcher",
+    # Vector repositories
+    "VectorRepository",
+    "ChromaDBRepository",
+    "create_vector_repository",
     # Embedding providers
     "EmbeddingProvider",
     "SentenceTransformerProvider",

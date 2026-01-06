@@ -17,7 +17,8 @@ from semantic_search.constants import (
     DEFAULT_TARGET_WORDS,
 )
 from semantic_search.core.indexer import DocumentIndexer
-from semantic_search.core.orchestrator import QueryOrchestrator
+from semantic_search.core.orchestrator import create_query_orchestrator
+from semantic_search.core.vector_repositories import create_vector_repository
 from semantic_search.models.embeddings import (
     SentenceTransformerModels,
     create_embedding_provider,
@@ -34,17 +35,6 @@ def index_main():
         required=False,
         default=None,
         help='Path to JSON file or JSON string with file list. Format: {"files": [{"path": "...", "source_type": "...", "source_url": "..."}]}. If not provided, uses default files from constants.',
-    )
-    parser.add_argument(
-        "-c",
-        "--collection",
-        default=DEFAULT_COLLECTION_NAME,
-        help=f"ChromaDB collection name (default: {DEFAULT_COLLECTION_NAME})",
-    )
-    parser.add_argument(
-        "--chroma-db",
-        default=DEFAULT_CHROMA_DB_PATH,
-        help=f"ChromaDB directory path (default: {DEFAULT_CHROMA_DB_PATH})",
     )
     parser.add_argument(
         "-a",
@@ -132,16 +122,19 @@ def index_main():
             }
         )
 
-    # Create default embedding provider with batch size
     embedding_provider = create_embedding_provider(
         "sentencetransformer",
         model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5,
         batch_size=args.batch_size,
     )
 
-    # Create indexer with embedding provider
+    vector_repository = create_vector_repository(
+        "chromadb", db_path=DEFAULT_CHROMA_DB_PATH
+    )
+
     indexer = DocumentIndexer(
         embedding_provider=embedding_provider,
+        vector_repository=vector_repository,
         target_words=args.words,
         max_words=args.max_words,
         min_words=args.min_words,
@@ -152,15 +145,12 @@ def index_main():
         # Call indexer with structured file list
         indexer.index_document(
             files=files_list,
-            collection_name=args.collection,
-            chroma_db_path=args.chroma_db,
+            collection_name=DEFAULT_COLLECTION_NAME,
             append=args.append,
         )
 
         print("\n💡 Next steps:")
-        print(
-            f"   - Run: semantic-search --collection {args.collection} --chroma-db {args.chroma_db}"
-        )
+        print(f"   - Run: semantic-search")
         print("   - Or use the MCP server for agentic RAG")
 
         return 0
@@ -178,17 +168,6 @@ def search_main():
         description="Semantic search through indexed documents"
     )
     parser.add_argument(
-        "-c",
-        "--collection",
-        default=DEFAULT_COLLECTION_NAME,
-        help=f"ChromaDB collection name (default: {DEFAULT_COLLECTION_NAME})",
-    )
-    parser.add_argument(
-        "--chroma-db",
-        default=DEFAULT_CHROMA_DB_PATH,
-        help=f"ChromaDB directory path (default: {DEFAULT_CHROMA_DB_PATH})",
-    )
-    parser.add_argument(
         "-k",
         "--top-k",
         type=int,
@@ -203,24 +182,23 @@ def search_main():
 
     args = parser.parse_args()
 
-    # Load orchestrator with reranking provider
     try:
-        orchestrator = QueryOrchestrator(
-            collection_name=args.collection,
-            chroma_db_path=args.chroma_db,
-        )
+        orchestrator = create_query_orchestrator()
         orchestrator.load()
     except FileNotFoundError as e:
         print(f"\n❌ Error: {e}", file=sys.stderr)
         print(f"\n💡 Run 'semantic-index' first to create an index", file=sys.stderr)
+        return 1
+    except ValueError as e:
+        print(f"\n❌ Error: {e}", file=sys.stderr)
         return 1
 
     metadata = orchestrator._get_search_metadata()
 
     print("\n🔍 Semantic Search")
     print("=" * 60)
-    print(f"Collection: {args.collection}")
-    print(f"ChromaDB: {args.chroma_db}")
+    print(f"Collection: {DEFAULT_COLLECTION_NAME}")
+    print(f"ChromaDB: {DEFAULT_CHROMA_DB_PATH}")
     print(f"Chunks: {metadata['num_chunks']}")
     print(f"Reranking: {'disabled' if args.disable_reranking else 'enabled'}")
     if not args.disable_reranking:
@@ -242,6 +220,7 @@ def search_main():
                 query,
                 top_k=args.top_k,
                 enable_reranking=not args.disable_reranking,
+                verbose=True,
             )
             results = search_result["results"]
 

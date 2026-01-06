@@ -7,8 +7,8 @@ Handles semantic search over indexed document chunks stored in ChromaDB.
 import os
 from typing import Dict, List, Tuple
 
-import chromadb
-
+from semantic_search.constants import DEFAULT_CHROMA_DB_PATH
+from semantic_search.core.vector_repositories import VectorRepository
 from semantic_search.models.embeddings import EmbeddingProvider
 
 
@@ -18,22 +18,21 @@ class SemanticSearcher:
     def __init__(
         self,
         collection_name: str,
-        chroma_db_path: str,
         embedding_provider: EmbeddingProvider,
+        vector_repository: VectorRepository,
     ):
         """
         Initialize the searcher.
 
         Args:
             collection_name: Name of the ChromaDB collection
-            chroma_db_path: Directory path where ChromaDB stores data
+            db_path: Directory path where ChromaDB stores data
             embedding_provider: Provider for embedding queries
         """
         self.collection_name = collection_name
-        self.chroma_db_path = chroma_db_path
         self.embedding_provider = embedding_provider
+        self.vector_repository = vector_repository
         self.collection = None
-        self.client = None
 
     def load(self, verbose: bool = True) -> None:
         """
@@ -42,20 +41,14 @@ class SemanticSearcher:
         Args:
             verbose: Whether to print loading info
         """
-        # Check if ChromaDB directory exists
-        if not os.path.exists(self.chroma_db_path):
-            raise FileNotFoundError(
-                f"ChromaDB directory '{self.chroma_db_path}' not found. Run indexing first."
-            )
-
-        # Load ChromaDB client and collection
-        self.client = chromadb.PersistentClient(path=self.chroma_db_path)
 
         try:
-            self.collection = self.client.get_collection(name=self.collection_name)
+            self.collection = self.vector_repository.get_collection(
+                name=self.collection_name
+            )
         except Exception as e:
             raise ValueError(
-                f"Collection '{self.collection_name}' not found in {self.chroma_db_path}. "
+                f"Collection '{self.collection_name}' not found in {DEFAULT_CHROMA_DB_PATH}. "
                 f"Run indexing first. Error: {e}"
             )
 
@@ -107,28 +100,11 @@ class SemanticSearcher:
         query_embedding = self.embedding_provider.embed([query], normalize=True)[0]
 
         # Query ChromaDB
-        chroma_results = self.collection.query(
-            query_embeddings=[query_embedding.tolist()], n_results=top_k
+        return self.vector_repository.search(
+            collection=self.collection_name,
+            query_vector=query_embedding,
+            top_k=top_k,
         )
-
-        # Convert ChromaDB results to expected format: List[Tuple[Dict, float]]
-        # ChromaDB returns: {'ids': [[...]], 'distances': [[...]], 'metadatas': [[...]], 'documents': [[...]]}
-        results = []
-
-        # ChromaDB uses cosine distance by default, convert to similarity score
-        # cosine_similarity = 1 - cosine_distance
-        for i in range(len(chroma_results["ids"][0])):
-            chunk = {
-                "content": chroma_results["documents"][0][i],
-                "metadata": chroma_results["metadatas"][0][i],
-            }
-            # Convert distance to similarity score
-            distance = chroma_results["distances"][0][i]
-            similarity_score = 1 - distance
-
-            results.append((chunk, float(similarity_score)))
-
-        return results
 
     def format_results(
         self,

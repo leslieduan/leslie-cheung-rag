@@ -8,7 +8,6 @@ import os
 from datetime import datetime
 from typing import Dict
 
-import chromadb
 import numpy as np
 
 from semantic_search.constants import (
@@ -20,6 +19,7 @@ from semantic_search.constants import (
     DEFAULT_TARGET_WORDS,
 )
 from semantic_search.core.chunker import DocumentChunker
+from semantic_search.core.vector_repositories import VectorRepository
 from semantic_search.models.embeddings import EmbeddingProvider
 
 
@@ -29,6 +29,7 @@ class DocumentIndexer:
     def __init__(
         self,
         embedding_provider: EmbeddingProvider,
+        vector_repository: VectorRepository,
         target_words: int = DEFAULT_TARGET_WORDS,
         max_words: int = DEFAULT_MAX_WORDS,
         min_words: int = DEFAULT_MIN_WORDS,
@@ -45,6 +46,7 @@ class DocumentIndexer:
             overlap_words: Words to overlap between consecutive chunks
         """
         self.embedding_provider = embedding_provider
+        self.vector_repository = vector_repository
         self.target_words = target_words
         self.max_words = max_words
         self.min_words = min_words
@@ -60,7 +62,6 @@ class DocumentIndexer:
         self,
         files: list[dict],
         collection_name: str = DEFAULT_COLLECTION_NAME,
-        chroma_db_path: str = DEFAULT_CHROMA_DB_PATH,
         append: bool = False,
         verbose: bool = True,
     ) -> Dict:
@@ -73,7 +74,7 @@ class DocumentIndexer:
                    - "source_type": str (required) - "wikipedia", "pdf", "web", etc.
                    - "source_url": str (optional) - URL or identifier
             collection_name: Name of the ChromaDB collection
-            chroma_db_path: Directory path where ChromaDB stores data
+            db_path: Directory path where ChromaDB stores data
             append: If True, append files to existing collection;
                    If False, overwrite collection (delete old, create new)
             verbose: If True, print progress information
@@ -168,16 +169,11 @@ class DocumentIndexer:
         # Combine all embeddings
         combined_embeddings = np.vstack(all_embeddings)
 
-        # Initialize ChromaDB
-        if verbose:
-            print(f"\n💾 Saving to ChromaDB...")
-        client = chromadb.PersistentClient(path=chroma_db_path)
-
         # Handle collection: append vs overwrite
         if append:
             # Append mode: if existing, use existing; else, create new
             try:
-                collection = client.get_collection(name=collection_name)
+                collection = self.vector_repository.get_collection(name=collection_name)
                 existing_count = collection.count()
                 if verbose:
                     print(
@@ -185,7 +181,7 @@ class DocumentIndexer:
                     )
             except:
                 # Collection doesn't exist, create new
-                collection = client.create_collection(
+                collection = self.vector_repository.create_collection(
                     name=collection_name,
                     metadata={
                         "model": self.embedding_provider.get_model_name(),
@@ -199,13 +195,13 @@ class DocumentIndexer:
         else:
             # Overwrite mode: delete old and create new
             try:
-                client.delete_collection(name=collection_name)
+                self.vector_repository.delete_collection(name=collection_name)
                 if verbose:
                     print(f"   Deleted old collection '{collection_name}'")
             except:
                 pass  # Collection didn't exist
 
-            collection = client.create_collection(
+            collection = self.vector_repository.create_collection(
                 name=collection_name,
                 metadata={
                     "model": self.embedding_provider.get_model_name(),
@@ -228,7 +224,8 @@ class DocumentIndexer:
         chroma_batch_size = 5000
         for i in range(0, len(all_chunks), chroma_batch_size):
             end_idx = min(i + chroma_batch_size, len(all_chunks))
-            collection.add(
+            self.vector_repository.add_vectors(
+                collection=collection_name,
                 ids=ids[i:end_idx],
                 embeddings=embeddings_list[i:end_idx],
                 documents=documents[i:end_idx],
@@ -245,7 +242,7 @@ class DocumentIndexer:
             print(f"   Total chunks: {total_chunks}")
             print(f"   Total words: {total_words:,}")
             print(f"   Collection: {collection_name}")
-            print(f"   ChromaDB: {chroma_db_path}")
+            print(f"   ChromaDB: {DEFAULT_CHROMA_DB_PATH}")
             print("=" * 60)
 
         return {
@@ -253,5 +250,5 @@ class DocumentIndexer:
             "total_chunks": total_chunks,
             "total_words": total_words,
             "collection_name": collection_name,
-            "chroma_db_path": chroma_db_path,
+            "chroma_db_path": DEFAULT_CHROMA_DB_PATH,
         }

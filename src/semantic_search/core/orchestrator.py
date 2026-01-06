@@ -6,20 +6,14 @@ Serves as the business logic layer between presentation (MCP server, CLI, API)
 and data access (searchers, indexes).
 """
 
-import os
 from typing import Dict, List, Optional, Tuple
-
-import chromadb
 
 from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
 from semantic_search.core.reranker import Reranker
 from semantic_search.core.searcher import SemanticSearcher
-from semantic_search.models.embeddings import create_embedding_provider
-from semantic_search.models.rerankings import (
-    CrossEncoderModels,
-    RerankingProvider,
-    create_reranking_provider,
-)
+from semantic_search.core.vector_repositories import VectorRepository
+from semantic_search.models.embeddings import EmbeddingProvider
+from semantic_search.models.rerankings import RerankingProvider
 
 
 class QueryOrchestrator:
@@ -37,9 +31,10 @@ class QueryOrchestrator:
     # For most cases, it is always better to put different data sources into one single collection and distinguish them with metadata fields.
     def __init__(
         self,
+        vector_repository: VectorRepository,
+        reranking_provider: RerankingProvider,
+        embedding_provider: EmbeddingProvider,
         collection_name: str = DEFAULT_COLLECTION_NAME,
-        chroma_db_path: str = DEFAULT_CHROMA_DB_PATH,
-        reranking_provider: Optional[RerankingProvider] = None,
     ):
         """
         Initialize the orchestrator.
@@ -57,11 +52,11 @@ class QueryOrchestrator:
             To use a different embedding model, you must re-index the documents.
         """
         self.collection_name = collection_name
-        self.chroma_db_path = chroma_db_path
+        self.vector_repository = vector_repository
         self.reranking_provider = reranking_provider
+        self.embedding_provider = embedding_provider
 
         # Will be initialized in load()
-        self.embedding_provider = None
         self.semantic_searcher = None
         self.reranker = None
 
@@ -75,50 +70,12 @@ class QueryOrchestrator:
         Args:
             verbose: Whether to print loading info
         """
-        # Check if ChromaDB directory exists
-        if not os.path.exists(self.chroma_db_path):
-            raise FileNotFoundError(
-                f"ChromaDB directory '{self.chroma_db_path}' not found. Run indexing first."
-            )
-
-        # Load ChromaDB client and get collection metadata
-        client = chromadb.PersistentClient(path=self.chroma_db_path)
-        try:
-            collection = client.get_collection(name=self.collection_name)
-        except Exception as e:
-            raise ValueError(
-                f"Collection '{self.collection_name}' not found in {self.chroma_db_path}. "
-                f"Run indexing first. Error: {e}"
-            )
-
-        # Get embedding model from collection metadata
-        indexed_model = collection.metadata.get("model")
-        if not indexed_model:
-            raise ValueError(
-                f"Collection '{self.collection_name}' does not have embedding model metadata.\n"
-                f"This collection may have been created with an older version.\n"
-                f"Please re-index to store model metadata."
-            )
-
-        # Create embedding provider from indexed model
-        self.embedding_provider = create_embedding_provider(
-            "sentencetransformer", model_name=indexed_model
-        )
-
-        if verbose:
-            print(f"📊 Embedding model (from index): {indexed_model}")
-
-        # Initialize reranking provider
-        if self.reranking_provider is None:
-            # Use factory function with default ELECTRA model (best quality)
-            self.reranking_provider = create_reranking_provider(
-                "sentencetransformer",
-                model_name=CrossEncoderModels.MS_MARCO_MINILM_L12_V2,
-            )
 
         # Initialize searcher and reranker
         self.semantic_searcher = SemanticSearcher(
-            self.collection_name, self.chroma_db_path, self.embedding_provider
+            collection_name=self.collection_name,
+            embedding_provider=self.embedding_provider,
+            vector_repository=self.vector_repository,
         )
         self.reranker = Reranker(self.reranking_provider)
 
@@ -136,6 +93,7 @@ class QueryOrchestrator:
         strategy: str = "semantic",
         enable_reranking: Optional[bool] = True,
         rerank_multiplier: int = 5,
+        verbose: bool = False,
     ) -> Dict:
         """
         Execute a search query using the orchestration layer.
@@ -158,6 +116,9 @@ class QueryOrchestrator:
                              Initial fetch = top_k * rerank_multiplier. Default: 10.
                              Higher values provide more candidates for reranking but
                              increase computation time.
+            verbose: Whether to print progress messages to stdout (default: False).
+                    Set to False when using with MCP server to avoid interfering
+                    with JSON-RPC communication.
 
         Returns:
             Dictionary with:
@@ -193,9 +154,10 @@ class QueryOrchestrator:
             # Default to semantic
             results = self._semantic_search(user_query, initial_top_k, filters)
 
-        print(
-            f"Retrieved {len(results)} results using '{strategy}' strategy before reranking."
-        )
+        if verbose:
+            print(
+                f"Retrieved {len(results)} results using '{strategy}' strategy before reranking."
+            )
 
         # Apply reranking if enabled
         reranking_used = False
@@ -203,9 +165,10 @@ class QueryOrchestrator:
             results = self._rerank_results(user_query, results, top_k=top_k)
             reranking_used = True
 
-        print(
-            f"Retrieved {len(results)} results using '{strategy}' strategy after reranking."
-        )
+        if verbose:
+            print(
+                f"Retrieved {len(results)} results using '{strategy}' strategy after reranking."
+            )
 
         # Return structured response
         return {
@@ -392,3 +355,84 @@ class QueryOrchestrator:
             Formatted results string
         """
         return self.semantic_searcher.format_results(query, results, max_content_length)
+
+
+def create_query_orchestrator(
+    db_path: str = DEFAULT_CHROMA_DB_PATH,
+) -> QueryOrchestrator:
+    """
+    Factory function to create QueryOrchestrator with sensible defaults.
+
+    This function provides a simple API for creating a QueryOrchestrator instance.
+    It automatically:
+    - Creates a vector repository (ChromaDB)
+    - Loads the embedding model from collection metadata
+    - Creates a reranking provider with default model
+
+    Args:
+        collection_name: Name of the ChromaDB collection (default: from constants)
+        chroma_db_path: Directory path where ChromaDB stores data (default: from constants)
+        reranking_model: Optional cross-encoder model name for reranking
+                        (default: MS_MARCO_MINILM_L12_V2)
+
+    Returns:
+        Configured QueryOrchestrator instance ready to use
+
+    Raises:
+        FileNotFoundError: If ChromaDB directory doesn't exist
+        ValueError: If collection doesn't exist or lacks model metadata
+
+    Example:
+        >>> # Simple usage - uses defaults
+        >>> orchestrator = create_query_orchestrator()
+        >>> orchestrator.load()
+        >>> results = orchestrator.query("my query", top_k=5)
+
+        >>> # Custom collection
+        >>> orchestrator = create_query_orchestrator(
+        ...     collection_name="my_docs",
+        ...     chroma_db_path=".my_chroma"
+        ... )
+        >>> orchestrator.load()
+
+        >>> # Custom reranking model
+        >>> from semantic_search.models.rerankings import CrossEncoderModels
+        >>> orchestrator = create_query_orchestrator(
+        ...     reranking_model=CrossEncoderModels.MS_MARCO_MINILM_L6_V2
+        ... )
+    """
+    from semantic_search.core.vector_repositories import create_vector_repository
+    from semantic_search.models.embeddings import create_embedding_provider
+    from semantic_search.models.rerankings import (
+        CrossEncoderModels,
+        create_reranking_provider,
+    )
+
+    # Create vector repository
+    vector_repository = create_vector_repository("chromadb", db_path=db_path)
+
+    # Load embedding model from collection metadata
+    collection = vector_repository.get_collection(DEFAULT_COLLECTION_NAME)
+    indexed_model = collection.metadata.get("model")
+    if not indexed_model:
+        raise ValueError(
+            f"Collection '{DEFAULT_COLLECTION_NAME}' does not have embedding model metadata.\n"
+            f"This collection may have been created with an older version.\n"
+            f"Please re-index to store model metadata."
+        )
+
+    embedding_provider = create_embedding_provider(
+        "sentencetransformer", model_name=indexed_model
+    )
+
+    reranking_provider = create_reranking_provider(
+        "sentencetransformer", model_name=CrossEncoderModels.MS_MARCO_MINILM_L12_V2
+    )
+
+    # Create and return orchestrator
+    return QueryOrchestrator(
+        vector_repository=vector_repository,
+        embedding_provider=embedding_provider,
+        reranking_provider=reranking_provider,
+        collection_name=DEFAULT_COLLECTION_NAME,
+    )
