@@ -1,17 +1,19 @@
 # Leslie Cheung RAG System
 
-A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikipedia + biography PDFs). Features structure-based markdown chunking with overlap, pluggable embedding providers, cross-encoder reranking for better precision, and MCP server integration for agentic workflows.
+A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikipedia + biography PDFs). Features structure-based markdown chunking with overlap, pluggable providers via repository pattern, simple factory functions, cross-encoder reranking for better precision, and fast MCP server with lazy loading for agentic workflows with Claude Desktop.
 
 ## Features
 
 - 🧠 **Structure-Based Chunking** - Uses markdown heading hierarchy as natural boundaries with 50-word overlap
 - 📚 **Multi-Source RAG** - Combines Wikipedia articles and PDF books in a single searchable collection
 - 🔍 **Natural Language Search** - Query content conversationally with semantic similarity
-- 🎯 **Pluggable Embedding Models** - Swap between SentenceTransformers, OpenAI, or custom providers
+- 🎯 **Pluggable Providers** - Repository pattern for vector databases (ChromaDB, easy to extend)
+- 🏭 **Simple Factory Functions** - Easy-to-use API with `create_query_orchestrator()`
 - ⚡ **Cross-Encoder Reranking** - Improves precision with MS MARCO models (enabled by default)
+- 📊 **Score Documentation** - Clear explanation of cosine similarity vs cross-encoder logits
 - 📐 **Multiple Dimensions** - Support from 384-dim (fast) to 3072-dim (best quality)
 - 🚀 **Fast Installation** - Uses uv for 10-100x faster package installation
-- 🤖 **MCP Server** - Integrates with Claude Desktop for agentic RAG
+- 🤖 **MCP Server with Lazy Loading** - Fast startup (<1s) for Claude Desktop integration
 - 🔧 **Single Source of Truth** - All defaults in constants.py for easy configuration
 
 ## Installation
@@ -75,10 +77,10 @@ semantic-index --words 400 --max-words 600 --overlap-words 50
 # Interactive search
 semantic-search
 
-# Or use in Python
+# Or use in Python (using factory function)
 python -c "
-from semantic_search import QueryOrchestrator
-orchestrator = QueryOrchestrator(collection_name='leslie_knowledge', chroma_db_path='.chroma')
+from semantic_search import create_query_orchestrator
+orchestrator = create_query_orchestrator()
 orchestrator.load()
 results = orchestrator.query('Who is Leslie Cheung?', top_k=3)
 print(results)
@@ -110,32 +112,37 @@ This README provides a quick start guide and overview. For comprehensive documen
 
 ```text
 .
-├── src/semantic_search/      # Core library
-│   ├── __init__.py           # Package exports
-│   ├── constants.py          # Single source of truth for defaults
-│   ├── models/               # Model providers
+├── src/semantic_search/          # Core library
+│   ├── __init__.py               # Package exports (includes create_query_orchestrator)
+│   ├── constants.py              # Single source of truth for defaults
+│   ├── models/                   # Provider abstractions
 │   │   ├── __init__.py
-│   │   ├── embeddings.py     # Embedding providers (SentenceTransformer, OpenAI)
-│   │   └── rerankings.py     # Reranking providers (Cross-encoders)
-│   ├── core/                 # Main processing components
+│   │   ├── embeddings.py         # Embedding providers (SentenceTransformer, OpenAI)
+│   │   └── rerankings.py         # Reranking providers (Cross-encoders)
+│   ├── core/                     # Business logic layer
 │   │   ├── __init__.py
-│   │   ├── chunker.py        # Structure-based markdown chunking
-│   │   ├── indexer.py        # Multi-source document indexing
-│   │   ├── searcher.py       # Semantic search
-│   │   ├── reranker.py       # Reranking logic
-│   │   └── orchestrator.py   # Query orchestration layer
-│   └── interfaces/           # External interfaces
+│   │   ├── chunker.py            # Structure-based markdown chunking
+│   │   ├── indexer.py            # Multi-source document indexing
+│   │   ├── searcher.py           # Semantic search
+│   │   ├── reranker.py           # Reranking logic
+│   │   ├── orchestrator.py       # Query orchestration + factory function
+│   │   └── vector_repositories.py # Vector DB abstraction (Repository pattern)
+│   └── interfaces/               # External interfaces
 │       ├── __init__.py
-│       ├── cli.py            # CLI commands
-│       └── mcp_server.py     # MCP server for Claude Desktop
-├── scripts/                   # Utility scripts
-│   ├── wiki_text_process.py  # Wikipedia fetcher & markdown converter
-│   └── pdf_text_process.py   # PDF to markdown converter (using pymupdf4llm)
-├── data/                      # Processed markdown files
+│       ├── cli.py                # CLI commands
+│       └── mcp_server.py         # MCP server with lazy loading
+├── scripts/                       # Utility scripts
+│   ├── wiki_text_process.py      # Wikipedia fetcher & markdown converter
+│   └── pdf_text_process.py       # PDF to markdown converter (using pymupdf4llm)
+├── data/                          # Processed markdown files
 │   ├── Leslie_Cheung_wiki_cleaned.md
-│   ├── leslie_cheung_bio_cleaned.md
-├── .chroma/                   # ChromaDB vector store (gitignored)
-└── docs/                      # Documentation
+│   └── leslie_cheung_bio_cleaned.md
+├── .chroma/                       # ChromaDB vector store (gitignored)
+└── docs/                          # Documentation
+    ├── README.md                  # Full documentation
+    ├── INSTALLATION.md            # Installation guide
+    ├── CLAUDE_DESKTOP_SETUP.md    # MCP setup guide
+    └── NOTES.md                   # Technical notes (imports, scores, etc.)
 ```
 
 ## CLI Commands
@@ -199,28 +206,74 @@ semantic-search --collection my_docs --chroma-db .db   # Search specific collect
 
 ## Python API
 
-### Basic Usage
+### Basic Usage (Simple Factory Function)
 
 ```python
-from semantic_search import QueryOrchestrator
+from semantic_search import create_query_orchestrator
 
-# Create orchestrator
-# Embedding model is automatically loaded from ChromaDB metadata
-# (matches the model used during indexing)
-orchestrator = QueryOrchestrator(
-    collection_name="leslie_knowledge",
-    chroma_db_path=".chroma"
-)
+# Create orchestrator using factory function (recommended)
+# Automatically:
+# - Creates vector repository (ChromaDB)
+# - Loads embedding model from collection metadata
+# - Sets up reranking provider with default MS-MARCO model
+orchestrator = create_query_orchestrator()
 orchestrator.load()
 
 # Search with reranking (enabled by default)
 result = orchestrator.query("Who is Leslie Cheung?", top_k=5)
 
+# Check score type
+if result["reranking_used"]:
+    print("Scores are cross-encoder logits (unbounded, typically -10 to +10)")
+else:
+    print("Scores are cosine similarities [0, 1]")
+
 # Display results
 print(orchestrator.format_results(result["query"], result["results"]))
 
-# Disable reranking if needed
+# Disable reranking for faster search with normalized scores
 result = orchestrator.query("Who is Leslie Cheung?", top_k=5, enable_reranking=False)
+```
+
+### Advanced Usage (Manual Configuration)
+
+```python
+from semantic_search import (
+    QueryOrchestrator,
+    create_vector_repository,
+    create_embedding_provider,
+    create_reranking_provider,
+    CrossEncoderModels,
+)
+
+# Manually create dependencies for full control
+vector_repository = create_vector_repository("chromadb", db_path=".chroma")
+
+# Load embedding model from collection metadata
+collection = vector_repository.get_collection("leslie_knowledge")
+indexed_model = collection.metadata.get("model")
+
+embedding_provider = create_embedding_provider(
+    "sentencetransformer",
+    model_name=indexed_model
+)
+
+reranking_provider = create_reranking_provider(
+    "sentencetransformer",
+    model_name=CrossEncoderModels.MS_MARCO_MINILM_L6_V2  # Custom reranking model
+)
+
+# Create orchestrator with manual dependencies
+orchestrator = QueryOrchestrator(
+    vector_repository=vector_repository,
+    embedding_provider=embedding_provider,
+    reranking_provider=reranking_provider,
+    collection_name="leslie_knowledge"
+)
+orchestrator.load()
+
+# Search with custom reranking model
+result = orchestrator.query("Who is Leslie Cheung?", top_k=5)
 ```
 
 ### Using Different Embedding Models
@@ -230,49 +283,49 @@ result = orchestrator.query("Who is Leslie Cheung?", top_k=5, enable_reranking=F
 ```python
 from semantic_search import (
     DocumentIndexer,
-    QueryOrchestrator,
+    create_query_orchestrator,
+    create_vector_repository,
     SentenceTransformerProvider,
     SentenceTransformerModels,
     OpenAIEmbeddingProvider,
 )
+from semantic_search.constants import DEFAULT_INDEX_FILES
 
 # Option 1: Use BGE-large for best quality (1024 dimensions)
-provider = SentenceTransformerProvider(
+embedding_provider = SentenceTransformerProvider(
     model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5,
     batch_size=16  # Smaller batch for larger models to control GPU/CPU memory
 )
 
 # Option 2: Use OpenAI embeddings (1536 or 3072 dimensions)
-# provider = OpenAIEmbeddingProvider(
+# embedding_provider = OpenAIEmbeddingProvider(
 #     model_name="text-embedding-3-small",
 #     api_key="sk-...",
 #     batch_size=100  # OpenAI can handle larger batches
 # )
 
-# Index with chosen provider - model is saved to ChromaDB metadata
+# Create vector repository
+vector_repository = create_vector_repository("chromadb", db_path=".chroma")
+
+# Index with chosen provider - model name is saved to ChromaDB metadata
 indexer = DocumentIndexer(
-    embedding_provider=provider,
+    embedding_provider=embedding_provider,
+    vector_repository=vector_repository,
     target_words=400,
     max_words=600,
     min_words=50,
     overlap_words=50
 )
 
-# Using default files from constants
-from semantic_search.constants import DEFAULT_INDEX_FILES
-
 indexer.index_document(
     files=DEFAULT_INDEX_FILES["files"],
     collection_name="leslie_knowledge",
-    chroma_db_path=".chroma"
+    append=False  # Overwrite existing collection
 )
 
 # Search - embedding model is automatically loaded from ChromaDB metadata
 # No need to specify embedding_provider!
-orchestrator = QueryOrchestrator(
-    collection_name="leslie_knowledge",
-    chroma_db_path=".chroma"
-)
+orchestrator = create_query_orchestrator()
 orchestrator.load()  # This loads BGE-large automatically
 results = orchestrator.query("Who is Leslie Cheung?", top_k=5)
 ```
@@ -302,32 +355,52 @@ print(f"Dimensions: {info['dims']}, Quality: {info['quality']}")
 
 ### Using Different Reranking Models
 
-Reranking improves search precision by using cross-encoder models to re-score the initial results. By default, the system uses `MS_MARCO_MINILM_L12_V2` for best quality.
+Reranking improves search precision by using cross-encoder models to re-score the initial results. By default, the system uses `MS_MARCO_MINILM_L12_V2` (12 layers) for excellent quality.
 
 ```python
-from semantic_search import (
-    QueryOrchestrator,
-    SentenceTransformerRerankingProvider,
-    CrossEncoderModels,
-)
+from semantic_search import create_query_orchestrator
 
-# Option 1: Use default reranking (ELECTRA - best quality)
-orchestrator = QueryOrchestrator(
-    collection_name="leslie_knowledge",
-    chroma_db_path=".chroma"
+# Option 1: Use default reranking (MS_MARCO_MINILM_L12_V2 - excellent quality)
+orchestrator = create_query_orchestrator()  # Uses default MS-MARCO L12 model
+orchestrator.load()
+
+# Option 2: Use custom reranking model via factory function
+from semantic_search.models.rerankings import CrossEncoderModels
+
+orchestrator = create_query_orchestrator(
+    reranking_model=CrossEncoderModels.MS_MARCO_MINILM_L6_V2  # Faster, balanced quality
 )
 orchestrator.load()
 
-# Option 2: Use faster reranking model
-reranking_provider = SentenceTransformerRerankingProvider(
-    model_name=CrossEncoderModels.MS_MARCO_MINILM_L6_V2,  # Faster, still good quality
+# Option 3: Fully manual configuration (advanced)
+from semantic_search import (
+    QueryOrchestrator,
+    create_vector_repository,
+    create_embedding_provider,
+    create_reranking_provider,
+    CrossEncoderModels,
+)
+
+vector_repository = create_vector_repository("chromadb", db_path=".chroma")
+collection = vector_repository.get_collection("leslie_knowledge")
+indexed_model = collection.metadata.get("model")
+
+embedding_provider = create_embedding_provider(
+    "sentencetransformer",
+    model_name=indexed_model
+)
+
+reranking_provider = create_reranking_provider(
+    "sentencetransformer",
+    model_name=CrossEncoderModels.MS_MARCO_MINILM_L2_V2,  # Fastest model
     batch_size=32
 )
 
 orchestrator = QueryOrchestrator(
-    collection_name="leslie_knowledge",
-    chroma_db_path=".chroma",
-    reranking_provider=reranking_provider
+    vector_repository=vector_repository,
+    embedding_provider=embedding_provider,
+    reranking_provider=reranking_provider,
+    collection_name="leslie_knowledge"
 )
 orchestrator.load()
 
@@ -336,7 +409,7 @@ result = orchestrator.query(
     "Who is Leslie Cheung?",
     top_k=5,
     enable_reranking=True,
-    rerank_multiplier=5  # Fetch 5x more candidates before reranking
+    rerank_multiplier=5  # Fetch 25 candidates, rerank to top 5
 )
 ```
 
@@ -365,9 +438,54 @@ CrossEncoderModels.MMARCO_MINILM_L12_V2    # Multilingual support
   - Example: `top_k=5, rerank_multiplier=5` → fetches 25 candidates, reranks to top 5
   - Higher values give more candidates but increase computation time
 
+## Understanding Search Scores
+
+The score ranges depend on whether reranking is enabled:
+
+### Without Reranking (Vector Search Only)
+
+- **Score Type:** Cosine similarity
+- **Range:** [-1, 1] where 1 = identical, 0 = unrelated, -1= opposite meanings
+- **Interpretation:**
+  - 0.85-1.0: Excellent match
+  - 0.70-0.84: Strong relevance
+  - 0.50-0.69: Moderate relevance
+  - Below 0.50: Weak relevance
+
+### With Reranking (Default)
+
+- **Score Type:** Cross-encoder logits (unbounded)
+- **Typical Range:** -10 to +10 (but can be any value)
+- **Interpretation:**
+  - Higher = more relevant (e.g., +5, +8)
+  - Lower = less relevant (e.g., -2, -5)
+  - **Negative scores are normal** - they just indicate lower relative relevance
+  - Use for **ranking within a query**, not comparing across queries
+
+**Example:**
+
+```python
+# Without reranking: normalized scores
+result = orchestrator.query("query", enable_reranking=False)
+# Results: [(chunk1, 0.87), (chunk2, 0.82), ...]  ← Cosine similarities
+
+# With reranking: unbounded scores
+result = orchestrator.query("query", enable_reranking=True)
+# Results: [(chunk2, 3.45), (chunk1, 1.23), (chunk3, -0.87), ...]  ← Cross-encoder logits
+```
+
+**Key Points:**
+
+- Cross-encoder scores are **relative rankings**, not probabilities
+- Negative scores don't mean "wrong" - just lower relevance within that query
+- Always trust the ordering, not the absolute values
+- For normalized scores [0, 1], disable reranking
+
+See [docs/NOTES.md](docs/NOTES.md#understanding-search-scores-in-rag-systems) for comprehensive score documentation.
+
 ## MCP Server (Claude Desktop Integration)
 
-The MCP server exposes semantic search to LLMs for agentic RAG:
+The MCP server exposes semantic search to LLMs for agentic RAG with lazy loading for fast startup:
 
 ```bash
 # 1. Install with MCP support
@@ -378,9 +496,10 @@ uv pip install -e ".[mcp]"
 {
   "mcpServers": {
     "leslie-knowledge": {
-      "command": "/path/to/.venv/bin/python",
-      "args": ["-m", "semantic_search.mcp_server"],
-      "cwd": "/path/to/project"
+      "command": "/absolute/path/to/.venv/bin/python",
+      "args": ["-m", "semantic_search.interfaces.mcp_server"],
+      "cwd": "/absolute/path/to/project",
+      "description": "Semantic search over Leslie Cheung knowledge base"
     }
   }
 }
@@ -388,7 +507,13 @@ uv pip install -e ".[mcp]"
 # 3. Restart Claude Desktop
 ```
 
-See [CLAUDE_DESKTOP_SETUP.md](docs/CLAUDE_DESKTOP_SETUP.md) for details.
+**Key Features:**
+
+- **Lazy Loading**: Models load on first query (not startup) for instant connection
+- **Fast Startup**: Server responds to Claude Desktop in <1 second
+- **Smart Caching**: Models stay loaded between queries for fast responses
+
+See [CLAUDE_DESKTOP_SETUP.md](docs/CLAUDE_DESKTOP_SETUP.md) for detailed setup.
 
 ## Configuration
 

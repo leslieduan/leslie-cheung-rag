@@ -337,3 +337,236 @@ print(semantic_search.__file__)
 | **Absolute** (`from semantic_search.constants`) | ✅ Yes (editable mode) | ✅ Yes | ✅ Yes | ✅ Recommended |
 
 **Key Takeaway:** Always install your package in editable mode (`uv pip install -e .`) and use absolute imports throughout your codebase for maximum clarity and flexibility.
+
+---
+
+# Understanding Search Scores in RAG Systems
+
+This section explains the different score types you'll see when using semantic search with and without reranking.
+
+## Two-Stage Retrieval Pipeline
+
+Modern RAG systems use a two-stage approach for better accuracy:
+
+```
+Query → [Stage 1: Vector Search] → Initial Results (e.g., 25 candidates)
+                                          ↓
+                                    [Stage 2: Reranking]
+                                          ↓
+                                   Final Results (e.g., 5 best)
+```
+
+Each stage produces different types of scores.
+
+## Stage 1: Vector Search Scores (Cosine Similarity)
+
+### What They Are
+- **Range:** [0, 1] (normalized)
+- **Type:** Cosine similarity between query and document embeddings
+- **Calculation:** `similarity = 1 - cosine_distance`
+
+### How to Interpret
+
+| Score Range | Meaning | Quality |
+|------------|---------|---------|
+| 0.85 - 1.0 | Highly similar | Excellent match |
+| 0.70 - 0.84 | Good similarity | Strong relevance |
+| 0.50 - 0.69 | Moderate similarity | Possibly relevant |
+| 0.30 - 0.49 | Low similarity | Weak relevance |
+| 0.0 - 0.29 | Minimal similarity | Likely irrelevant |
+
+### Example
+
+```python
+# Without reranking
+orchestrator.query("What is Leslie Cheung famous for?", top_k=3, enable_reranking=False)
+# Results:
+# [
+#   (chunk1, 0.87),  # Cosine similarity
+#   (chunk2, 0.82),  # Cosine similarity
+#   (chunk3, 0.76),  # Cosine similarity
+# ]
+```
+
+### Characteristics
+- ✅ Fast to compute (simple dot product of normalized vectors)
+- ✅ Normalized range [0, 1] is intuitive
+- ❌ Based on embedding similarity, not actual relevance
+- ❌ Cannot capture complex query-document interactions
+
+## Stage 2: Reranking Scores (Cross-Encoder Logits)
+
+### What They Are
+- **Range:** Unbounded (typically -10 to +10, but can be any value)
+- **Type:** Raw logits from a cross-encoder transformer model
+- **Model:** MS-MARCO MiniLM-L12-v2 (or similar)
+
+### How to Interpret
+
+| Score Range | Meaning |
+|------------|---------|
+| +5 to +10 | Extremely relevant |
+| +2 to +5 | Highly relevant |
+| +0.5 to +2 | Moderately relevant |
+| -1 to +0.5 | Somewhat relevant |
+| -3 to -1 | Low relevance |
+| -10 to -3 | Minimal relevance |
+
+**Important:** These ranges are approximate. The actual scale depends on the specific cross-encoder model being used.
+
+### Example
+
+```python
+# With reranking enabled (default)
+orchestrator.query("What is Leslie Cheung famous for?", top_k=3, enable_reranking=True)
+# Results:
+# [
+#   (chunk2, 4.23),   # Cross-encoder logit (was 0.82 in vector search)
+#   (chunk1, 2.87),   # Cross-encoder logit (was 0.87 in vector search)
+#   (chunk3, -0.45),  # Cross-encoder logit (was 0.76 in vector search)
+# ]
+```
+
+Notice:
+- Chunk2 got reranked to #1 (cross-encoder found it more relevant)
+- Chunk3 has a negative score, which is **normal** and just means lower relevance
+- The ordering changed compared to cosine similarity
+
+### Characteristics
+- ✅ Much more accurate - jointly encodes query + document
+- ✅ Captures semantic interactions that embeddings miss
+- ✅ Trained specifically for relevance ranking (MS-MARCO dataset)
+- ❌ Slower to compute (runs full transformer for each query-doc pair)
+- ❌ Unbounded range can be confusing
+- ❌ Scores not comparable across different queries
+
+## Key Differences
+
+| Aspect | Vector Search (Stage 1) | Cross-Encoder Reranking (Stage 2) |
+|--------|------------------------|----------------------------------|
+| **Score Type** | Cosine similarity | Logits (raw model output) |
+| **Score Range** | [0, 1] | Unbounded (-∞ to +∞) |
+| **Typical Range** | 0.3 to 0.95 | -10 to +10 |
+| **Negative Scores?** | ❌ Never | ✅ Normal (indicates lower relevance) |
+| **Model Type** | Bi-encoder (separate query/doc embeddings) | Cross-encoder (joint query+doc encoding) |
+| **Speed** | Very fast (dot product) | Slower (full transformer forward pass) |
+| **Accuracy** | Good for recall | Excellent for precision |
+| **Use Case** | Retrieve many candidates | Refine to best results |
+
+## When to Use Which
+
+### Disable Reranking (Only Vector Search)
+Use when you need:
+- ⚡ Maximum speed (real-time applications)
+- 📊 Normalized scores [0, 1] for thresholds or analytics
+- 🔍 Exploratory search over large datasets
+
+```python
+orchestrator.query(
+    "your query",
+    top_k=10,
+    enable_reranking=False  # Fast, normalized scores
+)
+```
+
+### Enable Reranking (Default)
+Use when you need:
+- 🎯 Best precision (most accurate results)
+- 📱 Showing results to end users
+- 🤖 RAG for LLMs (quality matters more than speed)
+
+```python
+orchestrator.query(
+    "your query",
+    top_k=5,
+    enable_reranking=True,  # Default: Better accuracy
+    rerank_multiplier=5     # Fetch 25 candidates, rerank to top 5
+)
+```
+
+## Understanding Negative Scores
+
+### Why Are Some Reranking Scores Negative?
+
+Cross-encoder scores are **logits**, not probabilities. The model outputs raw scores before any normalization:
+
+```
+Query: "Who is Leslie Cheung?"
+
+Cross-encoder outputs:
+  Chunk A (about Leslie Cheung's movies): +3.45    ← High relevance
+  Chunk B (about Leslie Cheung's music):  +1.23    ← Medium relevance
+  Chunk C (mentions "Cheung" surname):    -0.87    ← Low relevance (but still in top-k)
+  Chunk D (completely unrelated):         -5.32    ← Very low relevance
+```
+
+**Negative does NOT mean "wrong" or "irrelevant"** - it just means the model scored it lower relative to other candidates.
+
+### Should I Filter Out Negative Scores?
+
+**Usually no.** The cross-encoder already ranked them, so if a negative score is in your top-k results, it means:
+1. You asked for k results
+2. It was the k-th best candidate
+3. Filtering it out would give you fewer results than requested
+
+**When to filter:**
+- If you only want highly confident results
+- If you're setting a quality threshold for your application
+- Example: `results = [(chunk, score) for chunk, score in results if score > 0.5]`
+
+## Practical Guidelines
+
+### ✅ DO:
+- Compare scores **within** the same query results
+- Use higher scores to rank results (1st, 2nd, 3rd...)
+- Trust the cross-encoder's ranking order
+- Understand that negative scores are normal in reranking
+
+### ❌ DON'T:
+- Compare cross-encoder scores **across** different queries
+- Treat scores as probabilities or percentages
+- Assume [0, 1] range for reranking scores
+- Filter out all negative scores by default
+- Mix vector search scores and reranking scores
+
+## Code Example: Checking Score Types
+
+```python
+from semantic_search import create_query_orchestrator
+
+orchestrator = create_query_orchestrator()
+orchestrator.load()
+
+# Query with reranking
+result = orchestrator.query(
+    "What is Leslie Cheung famous for?",
+    top_k=5,
+    enable_reranking=True,
+    verbose=True
+)
+
+# Check which scores you got
+if result["reranking_used"]:
+    print("Scores are cross-encoder logits (unbounded)")
+    print("Typical range: -10 to +10")
+    print("Negative scores are normal")
+else:
+    print("Scores are cosine similarities [0, 1]")
+    print("Higher = more similar embeddings")
+
+# Display results
+for i, (chunk, score) in enumerate(result["results"], 1):
+    print(f"{i}. Score: {score:+.2f} | {chunk['content'][:100]}...")
+```
+
+## Summary
+
+| When You See... | It Means... | Valid Range | Interpretation |
+|----------------|-------------|-------------|----------------|
+| `reranking_used: False` | Cosine similarity scores | [0, 1] | Higher = more similar |
+| `reranking_used: True` | Cross-encoder logits | Unbounded | Higher = more relevant |
+| Score = 0.85 (no reranking) | Good embedding similarity | [0, 1] | Strong match |
+| Score = 3.45 (reranking) | High relevance | Typically -10 to +10 | Very relevant |
+| Score = -0.87 (reranking) | Lower relevance | Typically -10 to +10 | Less relevant (but still in top-k) |
+
+**Bottom Line:** Use the scores to **rank** results within a query, not as absolute measures of quality. The cross-encoder's ordering is what matters, not the specific numeric values.

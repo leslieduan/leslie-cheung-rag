@@ -122,12 +122,21 @@ class QueryOrchestrator:
 
         Returns:
             Dictionary with:
-                - results: List of (chunk, score) tuples
+                - results: List of (chunk, score) tuples where:
+                    * If reranking disabled: scores are cosine similarities [0, 1]
+                      (1 = identical, 0 = unrelated)
+                    * If reranking enabled: scores are cross-encoder logits (unbounded)
+                      (typically -10 to +10, higher = more relevant, negative is normal)
                 - query: Original query
                 - query_type: Type of query executed
                 - top_k: Number of results returned
                 - reranking_used: Whether reranking was applied
                 - metadata: Additional metadata about the search
+
+            Note on scores:
+                Cross-encoder reranking scores are relative rankings, not probabilities.
+                Compare scores within the same query results only (higher = better).
+                Don't compare scores across different queries.
         """
         # Future: Query understanding
         # query_type = self._classify_query(user_query)
@@ -158,7 +167,6 @@ class QueryOrchestrator:
             print(
                 f"Retrieved {len(results)} results using '{strategy}' strategy before reranking."
             )
-
         # Apply reranking if enabled
         reranking_used = False
         if enable_reranking and self.reranker and results:

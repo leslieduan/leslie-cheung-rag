@@ -155,7 +155,7 @@ class ChromaDBRepository(VectorRepository):
         Returns:
             List of (chunk_dict, similarity_score) tuples, sorted by score descending.
             chunk_dict contains "content" and "metadata" keys.
-            similarity_score is cosine similarity in range [0, 1].
+            similarity_score is cosine similarity in range [-1, 1].
 
         Raises:
             ValueError: If collection doesn't exist

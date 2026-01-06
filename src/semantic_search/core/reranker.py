@@ -67,19 +67,28 @@ class Reranker:
         Args:
             query: The search query
             results: List of (chunk_dict, similarity_score) tuples from initial search
+                    where similarity_score is cosine similarity [-1, 1]
             top_k: Number of top results to return after reranking (None = return all)
 
         Returns:
-            List of (chunk_dict, rerank_score) tuples, sorted by rerank score descending
+            List of (chunk_dict, rerank_score) tuples, sorted by rerank score descending.
+
+            Note: rerank_score is a cross-encoder logit (unbounded, typically -10 to +10):
+                - Higher scores = more relevant (can be +5, +8, etc.)
+                - Lower scores = less relevant (can be -2, -5, etc.)
+                - Negative scores are normal and indicate lower relevance
+                - Scores are relative rankings within this query only
+                - Don't compare scores across different queries
         """
         if not results:
             return []
 
         # Extract documents from results
         documents = [chunk["content"] for chunk, _ in results]
-
         # Get reranked scores
         indexed_scores = self.reranking_provider.rerank(query, documents, top_k=top_k)
+
+        print(f"Reranking: original top score={indexed_scores}")
 
         # Map back to original chunks with new scores
         reranked_results = [
