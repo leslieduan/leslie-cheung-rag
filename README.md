@@ -235,47 +235,6 @@ print(orchestrator.format_results(result["query"], result["results"]))
 result = orchestrator.query("Who is Leslie Cheung?", top_k=5, enable_reranking=False)
 ```
 
-### Advanced Usage (Manual Configuration)
-
-```python
-from semantic_search import (
-    QueryOrchestrator,
-    create_vector_repository,
-    create_embedding_provider,
-    create_reranking_provider,
-    CrossEncoderModels,
-)
-
-# Manually create dependencies for full control
-vector_repository = create_vector_repository("chromadb", db_path=".chroma")
-
-# Load embedding model from collection metadata
-collection = vector_repository.get_collection("leslie_knowledge")
-indexed_model = collection.metadata.get("model")
-
-embedding_provider = create_embedding_provider(
-    "sentencetransformer",
-    model_name=indexed_model
-)
-
-reranking_provider = create_reranking_provider(
-    "sentencetransformer",
-    model_name=CrossEncoderModels.MS_MARCO_MINILM_L6_V2  # Custom reranking model
-)
-
-# Create orchestrator with manual dependencies
-orchestrator = QueryOrchestrator(
-    vector_repository=vector_repository,
-    embedding_provider=embedding_provider,
-    reranking_provider=reranking_provider,
-    collection_name="leslie_knowledge"
-)
-orchestrator.load()
-
-# Search with custom reranking model
-result = orchestrator.query("Who is Leslie Cheung?", top_k=5)
-```
-
 ### Using Different Embedding Models
 
 **Important**: The embedding model is set once during indexing and stored in ChromaDB metadata. The orchestrator automatically loads this model during search to ensure consistency. To use a different embedding model, you must re-index your documents.
