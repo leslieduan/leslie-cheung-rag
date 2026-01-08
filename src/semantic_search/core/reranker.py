@@ -88,8 +88,6 @@ class Reranker:
         # Get reranked scores
         indexed_scores = self.reranking_provider.rerank(query, documents, top_k=top_k)
 
-        print(f"Reranking: original top score={indexed_scores}")
-
         # Map back to original chunks with new scores
         reranked_results = [
             (results[idx][0], float(score)) for idx, score in indexed_scores

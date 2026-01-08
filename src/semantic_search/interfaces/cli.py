@@ -32,8 +32,7 @@ def index_main():
     )
     parser.add_argument(
         "--files",
-        required=False,
-        default=None,
+        default=DEFAULT_INDEX_FILES,
         help='Path to JSON file or JSON string with file list. Format: {"files": [{"path": "...", "source_type": "...", "source_url": "..."}]}. If not provided, uses default files from constants.',
     )
     parser.add_argument(
@@ -41,6 +40,18 @@ def index_main():
         "--append",
         action="store_true",
         help="Append files to existing collection (default: create new collection, overwriting if exists)",
+    )
+    parser.add_argument(
+        "--collection-name",
+        type=str,
+        default=DEFAULT_COLLECTION_NAME,
+        help=f"Collection name (default: {DEFAULT_COLLECTION_NAME})",
+    )
+    parser.add_argument(
+        "--chroma-db-path",
+        type=str,
+        default=DEFAULT_CHROMA_DB_PATH,
+        help=f"Chroma DB path (default: {DEFAULT_CHROMA_DB_PATH})",
     )
     parser.add_argument(
         "-w",
@@ -77,14 +88,14 @@ def index_main():
 
     args = parser.parse_args()
 
-    # Parse files: default from constants or JSON string
     import json
 
-    if args.files is None:
-        # Use default from constants
-        files_config = DEFAULT_INDEX_FILES
-    else:
-        # Parse JSON string
+    # Parse files argument - handle both dict (from default) and string (from user)
+    if isinstance(args.files, dict):
+        # Already a dict from default constant
+        files_config = args.files
+    elif isinstance(args.files, str):
+        # Parse JSON string provided by user
         try:
             files_config = json.loads(args.files)
         except json.JSONDecodeError as e:
@@ -94,6 +105,9 @@ def index_main():
                 file=sys.stderr,
             )
             return 1
+    else:
+        print("❌ Error: Invalid files argument type", file=sys.stderr)
+        return 1
 
     # Validate structure
     if "files" not in files_config or not isinstance(files_config["files"], list):
@@ -129,7 +143,7 @@ def index_main():
     )
 
     vector_repository = create_vector_repository(
-        "chromadb", db_path=DEFAULT_CHROMA_DB_PATH
+        "chromadb", db_path=args.chroma_db_path
     )
 
     indexer = DocumentIndexer(
@@ -145,7 +159,7 @@ def index_main():
         # Call indexer with structured file list
         indexer.index_document(
             files=files_list,
-            collection_name=DEFAULT_COLLECTION_NAME,
+            collection_name=args.collection_name,
             append=args.append,
         )
 
@@ -179,11 +193,25 @@ def search_main():
         action="store_true",
         help="Disable cross-encoder reranking (enabled by default)",
     )
+    parser.add_argument(
+        "--collection-name",
+        type=str,
+        default=DEFAULT_COLLECTION_NAME,
+        help=f"Collection name (default: {DEFAULT_COLLECTION_NAME})",
+    )
+    parser.add_argument(
+        "--chroma-db-path",
+        type=str,
+        default=DEFAULT_CHROMA_DB_PATH,
+        help=f"Chroma DB path (default: {DEFAULT_CHROMA_DB_PATH})",
+    )
 
     args = parser.parse_args()
 
     try:
-        orchestrator = create_query_orchestrator()
+        orchestrator = create_query_orchestrator(
+            db_path=args.chroma_db_path, collection_name=args.collection_name
+        )
         orchestrator.load()
     except FileNotFoundError as e:
         print(f"\n❌ Error: {e}", file=sys.stderr)
@@ -197,8 +225,8 @@ def search_main():
 
     print("\n🔍 Semantic Search")
     print("=" * 60)
-    print(f"Collection: {DEFAULT_COLLECTION_NAME}")
-    print(f"ChromaDB: {DEFAULT_CHROMA_DB_PATH}")
+    print(f"Collection: {args.collection_name}")
+    print(f"ChromaDB: {args.chroma_db_path}")
     print(f"Chunks: {metadata['num_chunks']}")
     print(f"Reranking: {'disabled' if args.disable_reranking else 'enabled'}")
     if not args.disable_reranking:

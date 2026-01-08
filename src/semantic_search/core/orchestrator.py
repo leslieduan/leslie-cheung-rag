@@ -367,6 +367,7 @@ class QueryOrchestrator:
 
 def create_query_orchestrator(
     db_path: str = DEFAULT_CHROMA_DB_PATH,
+    collection_name: str = DEFAULT_COLLECTION_NAME,
 ) -> QueryOrchestrator:
     """
     Factory function to create QueryOrchestrator with sensible defaults.
@@ -420,11 +421,11 @@ def create_query_orchestrator(
     vector_repository = create_vector_repository("chromadb", db_path=db_path)
 
     # Load embedding model from collection metadata
-    collection = vector_repository.get_collection(DEFAULT_COLLECTION_NAME)
+    collection = vector_repository.get_collection(collection_name)
     indexed_model = collection.metadata.get("model")
     if not indexed_model:
         raise ValueError(
-            f"Collection '{DEFAULT_COLLECTION_NAME}' does not have embedding model metadata.\n"
+            f"Collection '{collection_name}' does not have embedding model metadata.\n"
             f"This collection may have been created with an older version.\n"
             f"Please re-index to store model metadata."
         )
@@ -442,5 +443,5 @@ def create_query_orchestrator(
         vector_repository=vector_repository,
         embedding_provider=embedding_provider,
         reranking_provider=reranking_provider,
-        collection_name=DEFAULT_COLLECTION_NAME,
+        collection_name=collection_name,
     )

@@ -20,7 +20,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-from semantic_search.constants import DEFAULT_CHROMA_DB_PATH
+from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
 from semantic_search.core.orchestrator import create_query_orchestrator
 
 # Installation and setup:
@@ -38,7 +38,7 @@ from semantic_search.core.orchestrator import create_query_orchestrator
 
 
 # Construct path to ChromaDB from src/semantic_search/interfaces/ -> project_root/.chroma
-CHROMA_DB_PATH = os.path.join(
+DEFAULT_CHROMA_DB_PATH = os.path.join(
     os.path.dirname(__file__), "..", "..", "..", DEFAULT_CHROMA_DB_PATH
 )
 
@@ -104,7 +104,10 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                 print(
                     "Loading semantic search index on first query...", file=sys.stderr
                 )
-                orchestrator = create_query_orchestrator(db_path=CHROMA_DB_PATH)
+                orchestrator = create_query_orchestrator(
+                    db_path=DEFAULT_CHROMA_DB_PATH,
+                    collection_name=DEFAULT_COLLECTION_NAME,
+                )
                 orchestrator.load(verbose=False)
                 print("✓ Index loaded", file=sys.stderr)
 
