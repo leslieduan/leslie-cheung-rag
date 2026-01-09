@@ -13,6 +13,7 @@ A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikip
 - 📊 **Score Documentation** - Clear explanation of cosine similarity vs cross-encoder logits
 - 📐 **Multiple Dimensions** - Support from 384-dim (fast) to 3072-dim (best quality)
 - 🚀 **Fast Installation** - Uses uv for 10-100x faster package installation
+- 🌐 **REST API Server** - FastAPI server with auto-generated OpenAPI docs (Swagger UI + ReDoc)
 - 🤖 **MCP Server with Lazy Loading** - Fast startup (<1s) for Claude Desktop integration
 - 🔧 **Single Source of Truth** - All defaults in constants.py for easy configuration
 
@@ -32,6 +33,12 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 # Install with MCP server support
 uv pip install -e ".[mcp]"
+
+# Or install with REST API support
+uv pip install -e ".[api]"
+
+# Or install both
+uv pip install -e ".[mcp,api]"
 ```
 
 ### Alternative: Using pip
@@ -106,6 +113,7 @@ This README provides a quick start guide and overview. For comprehensive documen
 
 - **[Full Documentation](docs/README.md)** - Complete guide with detailed API reference, architecture, and advanced usage
 - [Installation Guide](docs/INSTALLATION.md) - Detailed installation with uv
+- [REST API Documentation](docs/REST_API.md) - HTTP REST API endpoints, usage examples, and OpenAPI docs
 - [Claude Desktop Setup](docs/CLAUDE_DESKTOP_SETUP.md) - Integrate with Claude Desktop via MCP
 
 ## Project Structure
@@ -127,9 +135,19 @@ This README provides a quick start guide and overview. For comprehensive documen
 │   │   ├── reranker.py           # Reranking logic
 │   │   ├── orchestrator.py       # Query orchestration + factory function
 │   │   └── vector_repositories.py # Vector DB abstraction (Repository pattern)
+│   ├── rest_api/                 # REST API server
+│   │   ├── __init__.py
+│   │   ├── main.py               # FastAPI app factory
+│   │   ├── dependencies.py       # Shared dependencies (lazy loading)
+│   │   ├── schemas/              # Pydantic request/response models
+│   │   │   ├── requests.py
+│   │   │   └── responses.py
+│   │   └── routers/              # API endpoints
+│   │       ├── health.py         # Health check endpoint
+│   │       └── search.py         # Search endpoint
 │   └── interfaces/               # External interfaces
 │       ├── __init__.py
-│       ├── cli.py                # CLI commands
+│       ├── cli.py                # CLI commands (semantic-index, semantic-search, semantic-api)
 │       └── mcp_server.py         # MCP server with lazy loading
 ├── scripts/                       # Utility scripts
 │   ├── wiki_text_process.py      # Wikipedia fetcher & markdown converter
@@ -141,13 +159,14 @@ This README provides a quick start guide and overview. For comprehensive documen
 └── docs/                          # Documentation
     ├── README.md                  # Full documentation
     ├── INSTALLATION.md            # Installation guide
+    ├── REST_API.md                # REST API documentation
     ├── CLAUDE_DESKTOP_SETUP.md    # MCP setup guide
     └── NOTES.md                   # Technical notes (imports, scores, etc.)
 ```
 
 ## CLI Commands
 
-After installation, you get two commands:
+After installation, you get three commands:
 
 ### `semantic-index` - Index Documents
 
@@ -203,6 +222,36 @@ semantic-search --collection my_docs --chroma-db .db   # Search specific collect
 - `--disable-reranking` - Disable cross-encoder reranking (enabled by default)
 - `--collection, -c` - Collection name (default: leslie_knowledge)
 - `--chroma-db` - ChromaDB path (default: .chroma)
+
+### `semantic-api` - Start REST API Server
+
+```bash
+# Basic usage
+semantic-api
+
+# Custom configuration
+semantic-api --port 8000 --workers 4 --enable-cors
+
+# With custom collection
+semantic-api --collection-name my_docs --chroma-db-path /path/to/chroma
+```
+
+**Options:**
+
+- `--host` - Host to bind (default: 0.0.0.0)
+- `--port` - Port to bind (default: 8000)
+- `--collection-name` - Collection name (default: leslie_knowledge)
+- `--chroma-db-path` - ChromaDB path (default: .chroma)
+- `--workers` - Number of worker processes (default: 1)
+- `--enable-cors` - Enable CORS middleware
+
+**Interactive Documentation:**
+
+Once the server is running:
+- **Swagger UI**: `http://localhost:8000/docs` - Interactive API testing
+- **ReDoc**: `http://localhost:8000/redoc` - Clean API reference
+
+See [REST_API.md](docs/REST_API.md) for detailed API documentation and usage examples.
 
 ## Python API
 
@@ -442,6 +491,53 @@ result = orchestrator.query("query", enable_reranking=True)
 
 See [docs/NOTES.md](docs/NOTES.md#understanding-search-scores-in-rag-systems) for comprehensive score documentation.
 
+## REST API Usage
+
+The REST API provides HTTP endpoints for programmatic access:
+
+```python
+import requests
+
+# Start the server first: semantic-api --port 8000
+
+# Health check
+health = requests.get("http://localhost:8000/health").json()
+print(f"Collection: {health['collection_name']}, Chunks: {health['num_chunks']}")
+
+# Search
+response = requests.post(
+    "http://localhost:8000/search",
+    json={
+        "query": "What are Leslie Cheung's achievements?",
+        "top_k": 5,
+        "enable_reranking": True
+    }
+)
+
+results = response.json()
+for idx, result in enumerate(results['results'], 1):
+    print(f"[{idx}] Score: {result['score']:.3f}")
+    print(f"    {result['content'][:100]}...")
+```
+
+**cURL Example:**
+
+```bash
+# Health check
+curl http://localhost:8000/health
+
+# Search
+curl -X POST http://localhost:8000/search \
+  -H "Content-Type: application/json" \
+  -d '{"query": "Leslie Cheung movies", "top_k": 5}'
+```
+
+**Interactive Documentation:**
+- Swagger UI: `http://localhost:8000/docs`
+- ReDoc: `http://localhost:8000/redoc`
+
+See [REST_API.md](docs/REST_API.md) for complete API documentation, examples, and deployment guides.
+
 ## MCP Server (Claude Desktop Integration)
 
 The MCP server exposes semantic search to LLMs for agentic RAG with lazy loading for fast startup:
@@ -523,7 +619,8 @@ Change these values in one place to affect the entire system.
   - pymupdf4llm (PDF to markdown conversion)
   - mwparserfromhell (Wikipedia parsing)
 - **Optional Dependencies:**
-  - mcp (for Claude Desktop integration)
+  - `[api]` - fastapi, uvicorn, pydantic (for REST API server)
+  - `[mcp]` - mcp (for Claude Desktop integration)
   - openai (for OpenAI embedding provider)
 
 See `pyproject.toml` for full dependency list.
