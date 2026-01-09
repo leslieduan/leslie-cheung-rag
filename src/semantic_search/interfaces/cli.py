@@ -180,7 +180,7 @@ def search_main():
     parser.add_argument(
         "--search-mode",
         type=str,
-        default="semantic",
+        default="hybrid",
         choices=["semantic", "keyword", "hybrid"],
         help="Search mode: semantic (embedding-based), keyword (BM25), or hybrid (both, default: semantic)",
     )

@@ -6,7 +6,7 @@ A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikip
 
 - 🧠 **Structure-Based Chunking** - Uses markdown heading hierarchy as natural boundaries with 50-word overlap
 - 📚 **Multi-Source RAG** - Combines Wikipedia articles and PDF books in a single searchable collection
-- 🔍 **Natural Language Search** - Query content conversationally with semantic similarity
+- 🔍 **Multiple Search Strategies** - Semantic (vector), keyword (BM25), or hybrid search with score fusion
 - 🎯 **Pluggable Providers** - Repository pattern for vector databases (ChromaDB, easy to extend)
 - 🏭 **Simple Factory Functions** - Easy-to-use API with `create_orchestrator()`
 - ⚡ **Cross-Encoder Reranking** - Improves precision with MS MARCO models (enabled by default)
@@ -16,6 +16,254 @@ A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikip
 - 🌐 **REST API Server** - FastAPI server with auto-generated OpenAPI docs (Swagger UI + ReDoc)
 - 🤖 **MCP Server with Lazy Loading** - Fast startup (<1s) for Claude Desktop integration
 - 🔧 **Single Source of Truth** - All defaults in constants.py for easy configuration
+
+## Architecture
+
+The system uses the Orchestrator pattern to coordinate all RAG operations, from data preprocessing to search:
+
+```text
+            ┌─────────────────────────────────────────┐
+            │         RAW DATA SOURCES                │
+            │                                         │
+            │  ┌──────────────┐   ┌──────────────┐  │
+            │  │  Wikipedia   │   │  PDF Books   │  │
+            │  │  (HTML/API)  │   │ (Binary PDF) │  │
+            │  └──────┬───────┘   └──────┬───────┘  │
+            └─────────┼──────────────────┼──────────┘
+                      │                  │
+                      │  PREPROCESSING   │
+                      │   (Manual setup) │
+                      │                  │
+              ┌───────▼────────┐  ┌──────▼───────┐
+              │wiki_text_      │  │pdf_text_     │
+              │ process.py     │  │ process.py   │
+              │                │  │              │
+              │- Fetch API     │  │- PDF → Text  │
+              │- Parse HTML    │  │- pymupdf4llm │
+              │- Clean markup  │  │- Clean fmt   │
+              │- Extract text  │  │- Extract TOC │
+              └───────┬────────┘  └──────┬───────┘
+                      │                  │
+                      └────────┬─────────┘
+                               │
+                     ┌─────────▼──────────┐
+                     │  Markdown Files    │
+                     │  (Structured ##)   │
+                     └─────────┬──────────┘
+                               │
+    ╔══════════════════════════▼══════════════════════════════╗
+    ║                    Orchestrator                         ║
+    ║         (Single Entry Point - Coordinates All)          ║
+    ╚═════════════════════════════════════════════════════════╝
+                               │
+             ┌─────────────────┴────────────────┐
+             │                                  │
+        INDEXING                           QUERYING
+  (orchestrator.index())              (orchestrator.query())
+             │                                  │
+             ▼                                  │
+   ┌──────────────────┐                        │
+   │ DocumentChunker  │                        │
+   │ - Split by ##    │                        │
+   │ - 50-word overlap│                        │
+   └────────┬─────────┘                        │
+            │                                  │
+            │ Chunks                           │
+            │                                  │
+      ┌─────┴─────┐                            │
+      │           │                            │
+      ▼           ▼                            ▼
+┌──────────┐  ┌─────────┐            ┌────────────────┐
+│Semantic  │  │  BM25   │            │Search Strategy │
+│  Index   │  │  Index  │            │                │
+│          │  │         │            │  ┌──────────┐  │
+│- Embed   │  │- Term   │            │  │ Semantic │  │
+│- ChromaDB│  │  freq   │            │  │ (Vector) │  │
+│- HNSW    │  │- IDF    │            │  └─────┬────┘  │
+└──────────┘  └─────────┘            │  ┌─────▼────┐  │
+      │            │                 │  │ Keyword  │  │
+      │            │                 │  │  (BM25)  │  │
+      │            │                 │  └─────┬────┘  │
+      │            │                 │  ┌─────▼────┐  │
+      └────────────┼─────────────────┼─→│  Hybrid  │  │
+                   │                 │  │(Fusion α)│  │
+                   └─────────────────┼─→└─────┬────┘  │
+                                     └────────┼────────┘
+                                              │
+                                              ▼
+                                     ┌────────────────┐
+                                     │   Reranker     │
+                                     │ (Cross-encoder)│
+                                     └────────┬───────┘
+                                              │
+                                              ▼
+                                      ┌───────────────┐
+                                      │    Results    │
+                                      │    Ranked     │
+                                      └───────────────┘
+```
+
+**Data Processing Pipeline:**
+
+1. **Data Collection & Preprocessing** (Manual, one-time setup):
+   - `wiki_text_process.py`: Fetches Wikipedia via API, parses HTML, cleans markup, converts to markdown
+   - `pdf_text_process.py`: Converts PDF to markdown using pymupdf4llm, extracts TOC, cleans formatting
+   - **Output**: Clean markdown files with heading structure (`#` through `######`)
+   - **Strategy**: Preserve document structure for better chunking, normalize format across sources
+
+2. **Indexing** (Automated via Orchestrator):
+   - **DocumentChunker**: Splits markdown by heading hierarchy with 50-word overlap
+   - **SemanticIndex**: Generates embeddings, stores vectors in ChromaDB (HNSW)
+   - **BM25Index**: Builds keyword index with term frequencies and IDF scores
+
+3. **Querying** (Runtime via Orchestrator):
+   - **Strategy Selection**: Choose semantic, keyword, or hybrid
+   - **Search Execution**: Query appropriate indexes
+   - **Score Fusion**: Combine results if hybrid (weighted fusion)
+   - **Reranking**: Apply cross-encoder for precision boost
+
+**Key Components:**
+
+- **Preprocessing Scripts**: Convert heterogeneous data sources to uniform markdown format
+- **Orchestrator**: Coordinates all operations (indexing, searching, reranking)
+- **SemanticIndex**: Vector-based semantic search using embeddings (ChromaDB + HNSW)
+- **BM25Index**: Keyword-based search using Okapi BM25 algorithm
+- **Hybrid Search**: Score fusion combining semantic and keyword results with α weighting
+- **DocumentChunker**: Structure-based markdown chunking with heading hierarchy
+- **Reranker**: Cross-encoder models for precision improvement
+
+**Search Strategies:**
+1. **Semantic** - Pure vector similarity (best for conceptual matches)
+2. **Keyword** - BM25 term matching (best for exact terms/names)
+3. **Hybrid** - Fused results (balanced, recommended for most use cases)
+
+### Integration Patterns
+
+The system supports three integration patterns for different use cases:
+
+#### 1. Direct Python API (Core RAG)
+
+The architecture diagram above shows the core RAG pipeline. Use this pattern for:
+- Embedded search in Python applications
+- Jupyter notebooks and scripts
+- Custom integrations
+
+```python
+from semantic_search import create_orchestrator
+
+orch = create_orchestrator()
+orch.load()
+result = orch.query("query", strategy="hybrid")
+```
+
+#### 2. Agentic RAG via MCP Server
+
+For LLM agents (Claude Desktop) to actively query the knowledge base:
+
+```text
+┌─────────────────────────────────────────────────────┐
+│              Claude Desktop (LLM)                   │
+│  - Decides WHEN to search                           │
+│  - Formulates queries based on conversation         │
+│  - Uses results to answer questions                 │
+└────────────────────┬────────────────────────────────┘
+                     │ Model Context Protocol (MCP)
+                     │ (JSON-RPC over stdio)
+                     │
+         ┌───────────▼──────────────────────────┐
+         │     MCP Server                       │
+         │  (mcp_server.py)                     │
+         │                                      │
+         │  - Lazy loading (fast startup)      │
+         │  - Exposes semantic_search tool     │
+         │  - Formats results for LLM          │
+         └───────────┬──────────────────────────┘
+                     │
+         ┌───────────▼──────────────────────────┐
+         │     Orchestrator                     │
+         │  (create_orchestrator + load)        │
+         │                                      │
+         │  - Executes hybrid search            │
+         │  - Applies reranking                 │
+         │  - Returns ranked chunks             │
+         └───────────┬──────────────────────────┘
+                     │
+         ┌───────────▼──────────────────────────┐
+         │  Search Results                      │
+         │  → Claude uses to answer questions   │
+         └──────────────────────────────────────┘
+```
+
+**Agentic Workflow:**
+1. User asks Claude: "What movies did Leslie appear in?"
+2. Claude decides to use `semantic_search` tool
+3. MCP server executes search, returns chunks
+4. Claude synthesizes answer from chunks with citations
+
+**Key Features:**
+- **Lazy Loading**: Models load on first query (not startup) for instant MCP connection
+- **Autonomous Search**: LLM decides when and what to search
+- **Grounded Responses**: Answers based on retrieved documents
+
+#### 3. REST API Server
+
+For HTTP-based integrations (web apps, microservices, external systems):
+
+```text
+┌─────────────────────────────────────────────────────┐
+│         External Clients                            │
+│  - Web applications (React, Vue, etc.)              │
+│  - Mobile apps (iOS, Android)                       │
+│  - Other microservices                              │
+│  - CLI tools (curl, httpie)                         │
+└────────────────────┬────────────────────────────────┘
+                     │ HTTP/REST
+                     │ (JSON over HTTP)
+                     │
+         ┌───────────▼──────────────────────────┐
+         │     FastAPI Server                   │
+         │  (rest_api/)                         │
+         │                                      │
+         │  Endpoints:                          │
+         │  - POST /search                      │
+         │  - GET  /health                      │
+         │                                      │
+         │  - Lazy loading                      │
+         │  - Pydantic validation               │
+         │  - OpenAPI docs (Swagger/ReDoc)      │
+         └───────────┬──────────────────────────┘
+                     │
+         ┌───────────▼──────────────────────────┐
+         │     Orchestrator                     │
+         │  (create_orchestrator + load)        │
+         │                                      │
+         │  - Executes selected strategy        │
+         │  - Optional reranking                │
+         │  - Returns ranked chunks             │
+         └───────────┬──────────────────────────┘
+                     │
+         ┌───────────▼──────────────────────────┐
+         │  JSON Response                       │
+         │  {results: [...], metadata: {...}}   │
+         └──────────────────────────────────────┘
+```
+
+**REST API Example:**
+```bash
+curl -X POST http://localhost:8000/search \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "Leslie Cheung movies",
+    "top_k": 5,
+    "strategy": "hybrid",
+    "enable_reranking": true
+  }'
+```
+
+**Key Features:**
+- **Lazy Loading**: Fast startup, models load on first request
+- **Auto Documentation**: Swagger UI at `/docs`, ReDoc at `/redoc`
+- **Standard HTTP**: Easy integration with any language/platform
 
 ## Installation
 
@@ -109,12 +357,12 @@ Uses markdown heading hierarchy instead of fixed-size or ML-based chunking:
 
 ## Documentation
 
-This README provides a quick start guide and overview. For comprehensive documentation:
+This README provides comprehensive coverage of the system including architecture, API reference, and usage examples. For specific topics:
 
-- **[Full Documentation](docs/README.md)** - Complete guide with detailed API reference, architecture, and advanced usage
 - [Installation Guide](docs/INSTALLATION.md) - Detailed installation with uv
 - [REST API Documentation](docs/REST_API.md) - HTTP REST API endpoints, usage examples, and OpenAPI docs
 - [Claude Desktop Setup](docs/CLAUDE_DESKTOP_SETUP.md) - Integrate with Claude Desktop via MCP
+- [Technical Notes](docs/NOTES.md) - Deep dives into search scores, imports, and implementation details
 
 ## Project Structure
 
@@ -210,14 +458,25 @@ semantic-index --words 400 --overlap-words 50   # Custom chunking parameters
 ### `semantic-search` - Interactive Search
 
 ```bash
-semantic-search                                        # Search default collection
+# Default search (semantic + reranking)
+semantic-search
+
+# Use different search strategies
+semantic-search --search-mode semantic                 # Vector similarity only
+semantic-search --search-mode keyword                  # BM25 keyword search
+semantic-search --search-mode hybrid                   # Fused semantic + keyword (best)
+
+# Adjust results and reranking
 semantic-search --top-k 10                             # Return more results
 semantic-search --disable-reranking                    # Disable cross-encoder reranking
-semantic-search --collection my_docs --chroma-db .db   # Search specific collection
+
+# Custom collection
+semantic-search --collection my_docs --chroma-db .db
 ```
 
 **Options:**
 
+- `--search-mode` - Search strategy: `semantic` (vector), `keyword` (BM25), or `hybrid` (fused, default: semantic)
 - `--top-k, -k` - Number of results to return (default: 5)
 - `--disable-reranking` - Disable cross-encoder reranking (enabled by default)
 - `--collection, -c` - Collection name (default: leslie_knowledge)
@@ -283,6 +542,47 @@ print(orchestrator.format_results(result["query"], result["results"]))
 # Disable reranking for faster search with normalized scores
 result = orchestrator.query("Who is Leslie Cheung?", top_k=5, enable_reranking=False)
 ```
+
+### Search Strategies
+
+The system supports three search strategies:
+
+```python
+from semantic_search import create_orchestrator
+
+orchestrator = create_orchestrator()
+orchestrator.load()
+
+# 1. Semantic search (vector similarity)
+# Best for: Conceptual matches, paraphrases, meaning-based queries
+result = orchestrator.query(
+    "What are Leslie's achievements?",
+    strategy="semantic",
+    top_k=5
+)
+
+# 2. Keyword search (BM25)
+# Best for: Exact terms, names, specific phrases
+result = orchestrator.query(
+    "Leslie Cheung filmography",
+    strategy="keyword",
+    top_k=5
+)
+
+# 3. Hybrid search (semantic + keyword fusion)
+# Best for: Balanced results, recommended for most use cases
+# Combines vector similarity + BM25 with score fusion
+result = orchestrator.query(
+    "Leslie Cheung movies and awards",
+    strategy="hybrid",
+    top_k=5
+)
+```
+
+**When to use each strategy:**
+- **Semantic**: "What films explored identity themes?" (conceptual, meaning-based)
+- **Keyword**: "Shanghai Grand 1996" (exact title + year, specific terms)
+- **Hybrid**: "Leslie Cheung romantic movies" (balanced - combines exact name matching with semantic concepts)
 
 ### Using Different Embedding Models
 
