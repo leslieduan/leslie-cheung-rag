@@ -261,6 +261,9 @@ class QueryOrchestrator:
         except RuntimeError:
             pass
 
+        # Add collection name
+        metadata["collection_name"] = self.collection_name
+
         # Add reranker information if available
         if self.reranker:
             metadata["reranker_model"] = self.reranker.get_model_name()

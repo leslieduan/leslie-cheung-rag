@@ -45,6 +45,11 @@ dependencies = [
 mcp = [
     "mcp>=0.1.0",
 ]
+api = [
+    "fastapi>=0.104.0",
+    "uvicorn[standard]>=0.24.0",
+    "pydantic>=2.0.0",
+]
 dev = [
     "pytest>=7.0.0",
     "black>=23.0.0",
@@ -62,6 +67,7 @@ Issues = "https://github.com/yourusername/semantic-search/issues"
 [project.scripts]
 semantic-index = "semantic_search.interfaces.cli:index_main"
 semantic-search = "semantic_search.interfaces.cli:search_main"
+semantic-api = "semantic_search.interfaces.cli:api_main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/semantic_search"]

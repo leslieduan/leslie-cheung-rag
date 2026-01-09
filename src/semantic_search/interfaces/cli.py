@@ -268,6 +268,87 @@ def search_main():
     return 0
 
 
+def api_main():
+    """Main entry point for semantic-api CLI command."""
+    parser = argparse.ArgumentParser(
+        description="Start REST API server for semantic search"
+    )
+    parser.add_argument(
+        "--host",
+        type=str,
+        default="0.0.0.0",
+        help="Host to bind (default: 0.0.0.0)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Port to bind (default: 8000)",
+    )
+    parser.add_argument(
+        "--collection-name",
+        type=str,
+        default=DEFAULT_COLLECTION_NAME,
+        help=f"Collection name (default: {DEFAULT_COLLECTION_NAME})",
+    )
+    parser.add_argument(
+        "--chroma-db-path",
+        type=str,
+        default=DEFAULT_CHROMA_DB_PATH,
+        help=f"Chroma DB path (default: {DEFAULT_CHROMA_DB_PATH})",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Number of worker processes (default: 1)",
+    )
+    parser.add_argument(
+        "--enable-cors",
+        action="store_true",
+        help="Enable CORS middleware",
+    )
+
+    args = parser.parse_args()
+
+    try:
+        import uvicorn
+
+        from semantic_search.rest_api import create_app
+
+        app = create_app(
+            collection_name=args.collection_name,
+            chroma_db_path=args.chroma_db_path,
+            enable_cors=args.enable_cors,
+        )
+
+        print(f"\n🚀 Starting REST API server on {args.host}:{args.port}")
+        print(f"   Collection: {args.collection_name}")
+        print(f"   ChromaDB: {args.chroma_db_path}")
+        print(f"   Workers: {args.workers}")
+        print(f"   Docs: http://{args.host}:{args.port}/docs\n")
+
+        uvicorn.run(app, host=args.host, port=args.port, workers=args.workers)
+        return 0
+
+    except ImportError:
+        print(
+            "❌ Error: FastAPI dependencies not installed",
+            file=sys.stderr,
+        )
+        print(
+            '💡 Install with: uv pip install -e ".[api]"',
+            file=sys.stderr,
+        )
+        return 1
+    except Exception as e:
+        print(f"❌ Error: {e}", file=sys.stderr)
+        import traceback
+
+        traceback.print_exc()
+        return 1
+
+
 if __name__ == "__main__":
     # For testing
     import sys
