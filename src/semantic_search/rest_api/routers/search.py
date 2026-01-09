@@ -22,6 +22,7 @@ async def search(request: SearchRequest):
         result = orch.query(
             user_query=request.query,
             top_k=request.top_k,
+            strategy=request.search_mode,
             enable_reranking=request.enable_reranking,
             verbose=False,
         )

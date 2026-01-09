@@ -21,7 +21,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
 from semantic_search.constants import DEFAULT_CHROMA_DB_PATH, DEFAULT_COLLECTION_NAME
-from semantic_search.core.orchestrator import create_query_orchestrator
+from semantic_search.core.orchestrator import create_orchestrator
 
 # Installation and setup:
 # Run 'uv pip install -e ".[mcp]"' which does two things:
@@ -104,14 +104,14 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                 print(
                     "Loading semantic search index on first query...", file=sys.stderr
                 )
-                orchestrator = create_query_orchestrator(
+                orchestrator = create_orchestrator(
                     db_path=DEFAULT_CHROMA_DB_PATH,
                     collection_name=DEFAULT_COLLECTION_NAME,
                 )
                 orchestrator.load(verbose=False)
                 print("✓ Index loaded", file=sys.stderr)
 
-            # Use the QueryOrchestrator to execute the search
+            # Use the Orchestrator to execute the search
             search_result = orchestrator.query(
                 query, top_k=int(top_k), enable_reranking=True, verbose=False
             )
@@ -147,7 +147,7 @@ async def main():
     """Run the MCP server."""
     import sys
 
-    # IMPORTANT: Don't load heavy models during startup - use lazy loading instead! create_query_orchestrator runs on first query.
+    # IMPORTANT: Don't load heavy models during startup - use lazy loading instead! create_orchestrator runs on first query.
     # This allows the MCP server to respond to Claude Desktop quickly,
     # avoiding connection timeouts. Models are loaded on first query.
     # Note: Use stderr for logging in MCP servers (stdout is reserved for JSON-RPC)

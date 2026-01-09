@@ -5,14 +5,11 @@ A semantic search system with pluggable embedding providers for searching throug
 documents using natural language queries.
 """
 
+from semantic_search.core.bm25 import BM25Index
 from semantic_search.core.chunker import Chunk, DocumentChunker
-from semantic_search.core.indexer import DocumentIndexer
-from semantic_search.core.orchestrator import (
-    QueryOrchestrator,
-    create_query_orchestrator,
-)
+from semantic_search.core.orchestrator import Orchestrator, create_orchestrator
 from semantic_search.core.reranker import Reranker
-from semantic_search.core.searcher import SemanticSearcher
+from semantic_search.core.semantic import SemanticIndex
 from semantic_search.core.vector_repositories import (
     ChromaDBRepository,
     VectorRepository,
@@ -32,12 +29,14 @@ from semantic_search.models.rerankings import (
 
 __version__ = "0.1.0"
 __all__ = [
+    # Core classes
+    "Orchestrator",
+    "create_orchestrator",
+    "SemanticIndex",
+    "BM25Index",
     "Chunk",
     "DocumentChunker",
-    "DocumentIndexer",
-    "QueryOrchestrator",
-    "create_query_orchestrator",
-    "SemanticSearcher",
+    "Reranker",
     # Vector repositories
     "VectorRepository",
     "ChromaDBRepository",
@@ -51,6 +50,4 @@ __all__ = [
     "RerankingProvider",
     "SentenceTransformerRerankingProvider",
     "CrossEncoderModels",
-    # Reranker (used internally by QueryOrchestrator)
-    "Reranker",
 ]

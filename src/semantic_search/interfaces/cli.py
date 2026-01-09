@@ -16,13 +16,7 @@ from semantic_search.constants import (
     DEFAULT_OVERLAP_WORDS,
     DEFAULT_TARGET_WORDS,
 )
-from semantic_search.core.indexer import DocumentIndexer
-from semantic_search.core.orchestrator import create_query_orchestrator
-from semantic_search.core.vector_repositories import create_vector_repository
-from semantic_search.models.embeddings import (
-    SentenceTransformerModels,
-    create_embedding_provider,
-)
+from semantic_search.core.orchestrator import create_orchestrator
 
 
 def index_main():
@@ -136,30 +130,20 @@ def index_main():
             }
         )
 
-    embedding_provider = create_embedding_provider(
-        "sentencetransformer",
-        model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5,
-        batch_size=args.batch_size,
-    )
-
-    vector_repository = create_vector_repository(
-        "chromadb", db_path=args.chroma_db_path
-    )
-
-    indexer = DocumentIndexer(
-        embedding_provider=embedding_provider,
-        vector_repository=vector_repository,
+    orchestrator = create_orchestrator(
+        db_path=args.chroma_db_path,
+        collection_name=args.collection_name,
         target_words=args.words,
         max_words=args.max_words,
         min_words=args.min_words,
         overlap_words=args.overlap_words,
+        batch_size=args.batch_size,
     )
 
     try:
-        # Call indexer with structured file list
-        indexer.index_document(
+        # Call orchestrator to index documents
+        orchestrator.index(
             files=files_list,
-            collection_name=args.collection_name,
             append=args.append,
         )
 
@@ -194,6 +178,13 @@ def search_main():
         help="Disable cross-encoder reranking (enabled by default)",
     )
     parser.add_argument(
+        "--search-mode",
+        type=str,
+        default="semantic",
+        choices=["semantic", "keyword", "hybrid"],
+        help="Search mode: semantic (embedding-based), keyword (BM25), or hybrid (both, default: semantic)",
+    )
+    parser.add_argument(
         "--collection-name",
         type=str,
         default=DEFAULT_COLLECTION_NAME,
@@ -209,7 +200,7 @@ def search_main():
     args = parser.parse_args()
 
     try:
-        orchestrator = create_query_orchestrator(
+        orchestrator = create_orchestrator(
             db_path=args.chroma_db_path, collection_name=args.collection_name
         )
         orchestrator.load()
@@ -247,6 +238,7 @@ def search_main():
             search_result = orchestrator.query(
                 query,
                 top_k=args.top_k,
+                strategy=args.search_mode,
                 enable_reranking=not args.disable_reranking,
                 verbose=True,
             )

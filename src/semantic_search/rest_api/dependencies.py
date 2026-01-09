@@ -3,7 +3,7 @@
 import sys
 from typing import Any, Dict
 
-from semantic_search.core.orchestrator import create_query_orchestrator
+from semantic_search.core.orchestrator import create_orchestrator
 
 # Global state (lazy loaded)
 orchestrator = None
@@ -21,7 +21,7 @@ def get_orchestrator():
 
     if orchestrator is None:
         print("Loading orchestrator on first request...", file=sys.stderr)
-        orchestrator = create_query_orchestrator(
+        orchestrator = create_orchestrator(
             db_path=config["chroma_db_path"],
             collection_name=config["collection_name"],
         )

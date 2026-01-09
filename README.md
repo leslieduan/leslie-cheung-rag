@@ -8,7 +8,7 @@ A semantic search and RAG system for multi-source Leslie Cheung knowledge (Wikip
 - 📚 **Multi-Source RAG** - Combines Wikipedia articles and PDF books in a single searchable collection
 - 🔍 **Natural Language Search** - Query content conversationally with semantic similarity
 - 🎯 **Pluggable Providers** - Repository pattern for vector databases (ChromaDB, easy to extend)
-- 🏭 **Simple Factory Functions** - Easy-to-use API with `create_query_orchestrator()`
+- 🏭 **Simple Factory Functions** - Easy-to-use API with `create_orchestrator()`
 - ⚡ **Cross-Encoder Reranking** - Improves precision with MS MARCO models (enabled by default)
 - 📊 **Score Documentation** - Clear explanation of cosine similarity vs cross-encoder logits
 - 📐 **Multiple Dimensions** - Support from 384-dim (fast) to 3072-dim (best quality)
@@ -86,8 +86,8 @@ semantic-search
 
 # Or use in Python (using factory function)
 python -c "
-from semantic_search import create_query_orchestrator
-orchestrator = create_query_orchestrator()
+from semantic_search import create_orchestrator
+orchestrator = create_orchestrator()
 orchestrator.load()
 results = orchestrator.query('Who is Leslie Cheung?', top_k=3)
 print(results)
@@ -121,7 +121,7 @@ This README provides a quick start guide and overview. For comprehensive documen
 ```text
 .
 ├── src/semantic_search/          # Core library
-│   ├── __init__.py               # Package exports (includes create_query_orchestrator)
+│   ├── __init__.py               # Package exports (includes create_orchestrator)
 │   ├── constants.py              # Single source of truth for defaults
 │   ├── models/                   # Provider abstractions
 │   │   ├── __init__.py
@@ -130,10 +130,10 @@ This README provides a quick start guide and overview. For comprehensive documen
 │   ├── core/                     # Business logic layer
 │   │   ├── __init__.py
 │   │   ├── chunker.py            # Structure-based markdown chunking
-│   │   ├── indexer.py            # Multi-source document indexing
-│   │   ├── searcher.py           # Semantic search
+│   │   ├── semantic.py           # Semantic search index (vector operations)
+│   │   ├── bm25.py               # BM25 keyword search index
 │   │   ├── reranker.py           # Reranking logic
-│   │   ├── orchestrator.py       # Query orchestration + factory function
+│   │   ├── orchestrator.py       # Orchestrator (indexing & querying) + factory function
 │   │   └── vector_repositories.py # Vector DB abstraction (Repository pattern)
 │   ├── rest_api/                 # REST API server
 │   │   ├── __init__.py
@@ -258,14 +258,14 @@ See [REST_API.md](docs/REST_API.md) for detailed API documentation and usage exa
 ### Basic Usage (Simple Factory Function)
 
 ```python
-from semantic_search import create_query_orchestrator
+from semantic_search import create_orchestrator
 
 # Create orchestrator using factory function (recommended)
 # Automatically:
 # - Creates vector repository (ChromaDB)
 # - Loads embedding model from collection metadata
 # - Sets up reranking provider with default MS-MARCO model
-orchestrator = create_query_orchestrator()
+orchestrator = create_orchestrator()
 orchestrator.load()
 
 # Search with reranking (enabled by default)
@@ -289,52 +289,67 @@ result = orchestrator.query("Who is Leslie Cheung?", top_k=5, enable_reranking=F
 **Important**: The embedding model is set once during indexing and stored in ChromaDB metadata. The orchestrator automatically loads this model during search to ensure consistency. To use a different embedding model, you must re-index your documents.
 
 ```python
+from semantic_search import create_orchestrator
+from semantic_search.constants import DEFAULT_INDEX_FILES
+
+# Index using default settings (recommended - uses BGE-large)
+orchestrator = create_orchestrator(
+    collection_name="leslie_knowledge",
+    target_words=400,
+    max_words=600,
+    min_words=50,
+    overlap_words=50,
+    batch_size=16  # Adjust based on your GPU/CPU memory
+)
+
+# Index documents - model name is automatically saved to ChromaDB metadata
+orchestrator.index(
+    files=DEFAULT_INDEX_FILES["files"],
+    append=False  # Overwrite existing collection
+)
+
+# Load for searching - embedding model is automatically loaded from ChromaDB metadata
+orchestrator.load()
+results = orchestrator.query("Who is Leslie Cheung?", top_k=5)
+
+# For advanced use cases with custom models:
 from semantic_search import (
-    DocumentIndexer,
-    create_query_orchestrator,
+    Orchestrator,
     create_vector_repository,
     SentenceTransformerProvider,
     SentenceTransformerModels,
-    OpenAIEmbeddingProvider,
+    create_reranking_provider,
+    CrossEncoderModels,
 )
-from semantic_search.constants import DEFAULT_INDEX_FILES
 
-# Option 1: Use BGE-large for best quality (1024 dimensions)
+# Create custom embedding provider
 embedding_provider = SentenceTransformerProvider(
     model_name=SentenceTransformerModels.BGE_LARGE_EN_V1_5,
-    batch_size=16  # Smaller batch for larger models to control GPU/CPU memory
+    batch_size=16
 )
 
-# Option 2: Use OpenAI embeddings (1536 or 3072 dimensions)
-# embedding_provider = OpenAIEmbeddingProvider(
-#     model_name="text-embedding-3-small",
-#     api_key="sk-...",
-#     batch_size=100  # OpenAI can handle larger batches
-# )
-
-# Create vector repository
+# Create components
 vector_repository = create_vector_repository("chromadb", db_path=".chroma")
+reranking_provider = create_reranking_provider(
+    "sentencetransformer",
+    model_name=CrossEncoderModels.MS_MARCO_MINILM_L12_V2
+)
 
-# Index with chosen provider - model name is saved to ChromaDB metadata
-indexer = DocumentIndexer(
-    embedding_provider=embedding_provider,
+# Create orchestrator with custom configuration
+orchestrator = Orchestrator(
     vector_repository=vector_repository,
+    reranking_provider=reranking_provider,
+    embedding_provider=embedding_provider,
+    collection_name="leslie_knowledge",
     target_words=400,
     max_words=600,
     min_words=50,
     overlap_words=50
 )
 
-indexer.index_document(
-    files=DEFAULT_INDEX_FILES["files"],
-    collection_name="leslie_knowledge",
-    append=False  # Overwrite existing collection
-)
-
-# Search - embedding model is automatically loaded from ChromaDB metadata
-# No need to specify embedding_provider!
-orchestrator = create_query_orchestrator()
-orchestrator.load()  # This loads BGE-large automatically
+# Index and search
+orchestrator.index(files=DEFAULT_INDEX_FILES["files"])
+orchestrator.load()
 results = orchestrator.query("Who is Leslie Cheung?", top_k=5)
 ```
 
@@ -366,23 +381,23 @@ print(f"Dimensions: {info['dims']}, Quality: {info['quality']}")
 Reranking improves search precision by using cross-encoder models to re-score the initial results. By default, the system uses `MS_MARCO_MINILM_L12_V2` (12 layers) for excellent quality.
 
 ```python
-from semantic_search import create_query_orchestrator
+from semantic_search import create_orchestrator
 
 # Option 1: Use default reranking (MS_MARCO_MINILM_L12_V2 - excellent quality)
-orchestrator = create_query_orchestrator()  # Uses default MS-MARCO L12 model
+orchestrator = create_orchestrator()  # Uses default MS-MARCO L12 model
 orchestrator.load()
 
-# Option 2: Use custom reranking model via factory function
-from semantic_search.models.rerankings import CrossEncoderModels
-
-orchestrator = create_query_orchestrator(
-    reranking_model=CrossEncoderModels.MS_MARCO_MINILM_L6_V2  # Faster, balanced quality
+# Search with reranking (enabled by default)
+result = orchestrator.query(
+    "Who is Leslie Cheung?",
+    top_k=5,
+    enable_reranking=True,
+    rerank_multiplier=5  # Fetch 25 candidates, rerank to top 5
 )
-orchestrator.load()
 
-# Option 3: Fully manual configuration (advanced)
+# Option 2: Fully manual configuration with custom reranking model (advanced)
 from semantic_search import (
-    QueryOrchestrator,
+    Orchestrator,
     create_vector_repository,
     create_embedding_provider,
     create_reranking_provider,
@@ -404,7 +419,7 @@ reranking_provider = create_reranking_provider(
     batch_size=32
 )
 
-orchestrator = QueryOrchestrator(
+orchestrator = Orchestrator(
     vector_repository=vector_repository,
     embedding_provider=embedding_provider,
     reranking_provider=reranking_provider,
@@ -412,12 +427,11 @@ orchestrator = QueryOrchestrator(
 )
 orchestrator.load()
 
-# Search with reranking
+# Search with custom reranking
 result = orchestrator.query(
     "Who is Leslie Cheung?",
     top_k=5,
-    enable_reranking=True,
-    rerank_multiplier=5  # Fetch 25 candidates, rerank to top 5
+    enable_reranking=True
 )
 ```
 
